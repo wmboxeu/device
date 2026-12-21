@@ -31,7 +31,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Work out the version and channel
         id: v
@@ -49,7 +49,8 @@ jobs:
         run: bash tools/test-host.sh
 
       - name: Put the version into the firmware
-        run: sed -i '0,/^    version: ".*"/s//    version: "${{ steps.v.outputs.version }}"/' wmbox.yaml
+        run: |
+          sed -i '0,/^    version: ".*"/s//    version: "${{ steps.v.outputs.version }}"/' wmbox.yaml
 
       - name: Compile
         run: |
@@ -77,7 +78,7 @@ jobs:
           prerelease: ${{ steps.v.outputs.channel == 'beta' }}
 
       - name: Check out the landing repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           repository: wmboxeu/landing
           token: ${{ secrets.LANDING_PUSH_TOKEN }}
