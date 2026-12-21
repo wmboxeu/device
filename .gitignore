@@ -1,0 +1,19 @@
+# ESPHome
+.esphome/
+secrets.yaml
+
+# Build output
+out/
+firmware/
+*.bin
+
+# Web panel
+web/node_modules/
+web/dist/
+
+# Python / OS / editor
+__pycache__/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

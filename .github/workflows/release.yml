@@ -1,0 +1,99 @@
+name: Release firmware
+
+# Tag vX.Y.Z      -> stable channel (also refreshes the OTA file)
+# Tag vX.Y.Z-beta.N -> beta channel
+# Can also be started by hand (Actions -> Run workflow) with a version number.
+#
+# The workflow compiles the firmware and commits the .bin files to the
+# wmboxeu/landing repository. A push to its main branch starts its own
+# "Deploy to OVH (SFTP)" workflow, which uploads the site over SFTP,
+# so the SFTP credentials stay only in the landing repository.
+#
+# One-time setup: secret LANDING_PUSH_TOKEN in this repository - a fine-grained
+# personal access token with "Contents: read and write" on wmboxeu/landing.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, e.g. 1.2.0 or 1.3.0-beta.1 (no leading v)"
+        required: true
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out the version and channel
+        id: v
+        run: |
+          RAW="${{ github.event.inputs.version || github.ref_name }}"
+          VERSION="${RAW#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Bad version: $VERSION" >&2; exit 1
+          fi
+          if [[ "$VERSION" == *-* ]]; then CHANNEL=beta; else CHANNEL=stable; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+
+      - name: Host tests
+        run: bash tools/test-host.sh
+
+      - name: Put the version into the firmware
+        run: sed -i '0,/^    version: ".*"/s//    version: "${{ steps.v.outputs.version }}"/' wmbox.yaml
+
+      - name: Compile
+        run: |
+          mkdir -p "$RUNNER_TEMP/esphome-data"
+          docker run --rm -v "$PWD":/config -v "$RUNNER_TEMP/esphome-data":/data \
+            -e ESPHOME_DATA_DIR=/data \
+            ghcr.io/esphome/esphome:2026.11.1 compile wmbox.yaml
+
+      - name: Collect the .bin files
+        run: |
+          mkdir -p out
+          FACTORY="$(sudo find "$RUNNER_TEMP/esphome-data" "$PWD/.esphome" -name firmware.factory.bin 2>/dev/null | head -n1)"
+          OTA="$(sudo find "$RUNNER_TEMP/esphome-data" "$PWD/.esphome" -name firmware.ota.bin 2>/dev/null | head -n1)"
+          test -n "$FACTORY" && test -n "$OTA" || { echo "Firmware not found" >&2; exit 1; }
+          sudo cp "$FACTORY" "out/wmbox-${{ steps.v.outputs.version }}.factory.bin"
+          sudo cp "$OTA" out/wmbox.ota.bin
+          sudo chown -R "$USER" out
+          ls -l out
+
+      - name: Publish to GitHub release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*.bin
+          prerelease: ${{ steps.v.outputs.channel == 'beta' }}
+
+      - name: Check out the landing repository
+        uses: actions/checkout@v4
+        with:
+          repository: wmboxeu/landing
+          token: ${{ secrets.LANDING_PUSH_TOKEN }}
+          path: landing
+
+      - name: Copy the files and push
+        working-directory: landing
+        run: |
+          CH="${{ steps.v.outputs.channel }}"
+          V="${{ steps.v.outputs.version }}"
+          mkdir -p "public/firmware/$CH" public/firmware/ota
+          cp "../out/wmbox-$V.factory.bin" "public/firmware/$CH/"
+          if [ "$CH" = stable ]; then cp ../out/wmbox.ota.bin public/firmware/ota/wmbox.ota.bin; fi
+          git config user.name "wmbox release bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add public/firmware
+          git commit -m "Firmware $V ($CH)"
+          git pull --rebase origin main
+          git push origin HEAD:main
