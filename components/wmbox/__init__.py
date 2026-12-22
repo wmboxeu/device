@@ -4,15 +4,23 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome import automation
 from esphome.components import time as time_
-from esphome.components.esp32 import add_idf_sdkconfig_option, include_builtin_idf_component
+from esphome.components import update
+from esphome.components.esp32 import (
+    add_idf_component,
+    add_idf_sdkconfig_option,
+    idf_version,
+    include_builtin_idf_component,
+    request_tls,
+)
 from esphome.const import CONF_ID, CONF_TIME_ID, CONF_TRIGGER_ID
 
 from ..wmbus_radio import RadioComponent
 
 DEPENDENCIES = ["wmbus_radio", "wmbus_common", "web_server_base", "wifi", "time"]
-AUTO_LOAD = ["json"]
+AUTO_LOAD = ["json", "update"]
 
 CONF_RADIO_ID = "radio_id"
+CONF_UPDATE_ID = "update_id"
 CONF_MAX_METERS = "max_meters"
 CONF_ON_TELEGRAM = "on_telegram"
 
@@ -28,6 +36,8 @@ CONFIG_SCHEMA = cv.Schema(
         cv.GenerateID(CONF_RADIO_ID): cv.use_id(RadioComponent),
         # czas lokalny do zamykania dni historii (w wmbox.yaml: sntp_time)
         cv.Required(CONF_TIME_ID): cv.use_id(time_.RealTimeClock),
+        # aktualizacje z wmbox.eu (w wmbox.yaml: update: http_request); bez tego panel nie pokazuje sekcji
+        cv.Optional(CONF_UPDATE_ID): cv.use_id(update.UpdateEntity),
         cv.Optional(CONF_MAX_METERS, default=16): cv.int_range(min=1, max=32),
         cv.Optional(CONF_ON_TELEGRAM): automation.validate_automation(
             {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(TelegramTrigger)}
@@ -45,8 +55,19 @@ async def to_code(config):
     cg.add(var.set_max_meters(config[CONF_MAX_METERS]))
     clock = await cg.get_variable(config[CONF_TIME_ID])
     cg.add(var.set_time(clock))
-    # Home Assistant przez MQTT (esp-mqtt z ESP-IDF; wyłączany domyślnie przez ESPHome)
-    include_builtin_idf_component("mqtt")
+    if CONF_UPDATE_ID in config:
+        upd = await cg.get_variable(config[CONF_UPDATE_ID])
+        cg.add(var.set_update(upd))
+    # Home Assistant i Blynk przez MQTT (esp-mqtt). ESP-IDF 6 wyjął esp-mqtt do osobnego komponentu
+    # espressif/mqtt; wcześniejsze wersje mają go wbudowanego (wyłączanego domyślnie przez ESPHome).
+    # Ta sama wersja co w komponencie mqtt ESPHome, żeby nie było konfliktu, gdyby ktoś go dodał.
+    if idf_version() >= cv.Version(6, 0, 0):
+        add_idf_component(name="espressif/mqtt", ref="1.0.0")
+    else:
+        include_builtin_idf_component("mqtt")
+    # esp-mqtt linkuje transport_ssl (esp_tls) nawet bez TLS, a Blynk używa mqtts://; bez tego
+    # ESPHome wycina stos TLS z builda
+    request_tls()
     # Zadanie esp-mqtt wysyła jedną wiadomość z kolejki na obieg i potem czeka na dane z brokera do
     # MQTT_POLL_READ_TIMEOUT_MS (domyślnie 1000 ms). Wartości idą z QoS 0 (bez odpowiedzi brokera), więc przy
     # 1000 ms wychodziłaby najwyżej jedna na sekundę, a status "offline" przy wyłączaniu mógłby nie zdążyć.

@@ -23,6 +23,7 @@ namespace {
 constexpr const char *OK_JSON = R"({"ok":true})";
 constexpr const char *OK_RESTART_JSON = R"({"ok":true,"restart_required":true})";
 constexpr const char *BAD_DATA = "Niepoprawne dane.";
+constexpr const char *OTA_NEEDS_PASSWORD = "Wgrywanie firmware wymaga hasła panelu. Ustaw je w zakładce System.";
 
 // Tekstowe pole obiektu JSON; brak pola albo inny typ -> def.
 std::string str_field(JsonObject obj, const char *key, const char *def = "") {
@@ -167,6 +168,10 @@ bool WebApi::canHandle(AsyncWebServerRequest *request) const {
   const Route r = route_(request);
   if (r.action == Action::NONE)
     return false;
+  // /update obsługuje ota: web_server; my przejmujemy je (i odrzucamy) tylko wtedy, gdy panel nie ma hasła.
+  // Ten handler jest rejestrowany przed OTA (setup_priority), więc pierwszy trafia na zapytanie.
+  if (r.action == Action::OTA_UPLOAD)
+    return !parent_->has_panel_password();
 #ifdef USE_CAPTIVE_PORTAL
   // captive portal odpowiada na każdy GET, gdy działa (wykrywanie portalu przez telefon); API zostaje nasze
   if (r.action == Action::PANEL && captive_portal::global_captive_portal != nullptr &&
@@ -193,6 +198,14 @@ void WebApi::handleBody(AsyncWebServerRequest *request, uint8_t *data, size_t le
 void WebApi::handleRequest(AsyncWebServerRequest *request) {
   const Route r = route_(request);
 
+  // wgrywanie firmware bez hasła panelu: odrzucone przed czytaniem treści (plik jest większy niż MAX_BODY)
+  if (r.action == Action::OTA_UPLOAD) {
+    this->body_ = std::string();
+    this->body_complete_ = false;
+    this->send_error_(request, 403, OTA_NEEDS_PASSWORD);
+    return;
+  }
+
   // treść tylko z tego zapytania: kompletna i zgodna z Content-Length (przerwane zapytanie jej nie zostawi)
   std::string body;
   if (this->body_complete_ && this->body_.size() == request->contentLength())
@@ -203,6 +216,17 @@ void WebApi::handleRequest(AsyncWebServerRequest *request) {
   if (request->contentLength() > MAX_BODY) {
     this->send_error_(request, 413, "Za duże zapytanie.");
     return;
+  }
+
+  // CSRF: POST z obcego źródła (Origin inny niż Host) odrzucamy, zanim cokolwiek zmieni stan
+  if (request->method() == HTTP_POST) {
+    const optional<std::string> origin = request->get_header("Origin");
+    const optional<std::string> host = request->get_header("Host");
+    if (!origin_allowed(origin.has_value() ? std::string_view(*origin) : std::string_view(),
+                        host.has_value() ? std::string_view(*host) : std::string_view())) {
+      this->send_error_(request, 403, "Zapytanie z innej strony zostało odrzucone.");
+      return;
+    }
   }
 
   WmboxComponent *p = this->parent_;
@@ -304,6 +328,26 @@ void WebApi::handleRequest(AsyncWebServerRequest *request) {
       }),
                          OK_JSON);
       return;
+    case Action::SYS_UPDATE_CHECK:
+      this->send_result_(request, p->run_in_loop([p]() { return p->check_update(); }), OK_JSON);
+      return;
+    case Action::SYS_UPDATE_INSTALL:
+      this->send_result_(request, p->run_in_loop([p]() { return p->install_update(); }), OK_JSON);
+      return;
+    case Action::SYS_UPDATE_AUTO: {
+      bool on = false;
+      bool present = false;
+      if (!with_object(body, [&](JsonObject root) {
+            present = root["enabled"].is<bool>();
+            on = root["enabled"].as<bool>();
+          }) ||
+          !present) {
+        this->send_error_(request, 400, BAD_DATA);
+        return;
+      }
+      this->send_result_(request, p->run_in_loop([p, on]() { return p->set_auto_update(on); }), OK_JSON);
+      return;
+    }
     case Action::SYS_FACTORY_RESET: {
       std::string confirm;
       if (!body.empty() && !with_object(body, [&](JsonObject root) { confirm = str_field(root, "confirm"); })) {

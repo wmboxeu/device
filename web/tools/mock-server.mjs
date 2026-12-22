@@ -13,6 +13,8 @@ const DRIVERS = ['amiplus', 'apator08', 'apator162', 'aventieswm', 'elf', 'hydru
   'kamheat', 'multical21', 'multical403', 'qcaloric', 'sharky', 'supercom587', 'ultrimis'];
 
 let panelPassword = '';
+let updateState = 'up_to_date';
+let autoUpdate = false;
 let apPassword = '';
 let frames = 1207;
 
@@ -376,12 +378,19 @@ function handle(method, path, body, query) {
   const OK = [200, { ok: true }];
 
   switch (path) {
+    case '/api/system/update/check':
+      return only(post, () => { updateState = 'available'; return OK; });
+    case '/api/system/update/install':
+      return only(post, () => { updateState = 'installing'; return OK; });
+    case '/api/system/update/auto':
+      return only(post, () => needBody((b) => { autoUpdate = !!b.enabled; return OK; }));
     case '/api/status':
       return only(get, () => [200, {
         version: '1.0.0', uptime_s: 3 * 3600 + 940 + elapsed(), heap_free: 182344, heap_min: 151020,
         frames: (frames += 3), last_rssi: -71, password_set: panelPassword !== '', meters: meters.length, max_meters: MAX_METERS,
         time_valid: true, history_error: '', history_last_day: dayLabel(Date.now() - DAY_MS),
         history_import: { energy: 'done', energy_days: 312, energy_months: 14, water: 'waiting', water_days: 0, water_months: 0 },
+        update: { supported: true, state: updateState, current: '1.0.0', latest: updateState === 'up_to_date' ? '1.0.0' : '1.1.0', summary: '', release_url: 'https://github.com/wmboxeu/device/releases/tag/v1.1.0', progress: null, auto: autoUpdate },
         nvs_used: 211, nvs_free: 1301,
       }]);
     case '/api/meters':

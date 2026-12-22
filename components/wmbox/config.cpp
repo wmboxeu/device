@@ -142,6 +142,7 @@ std::vector<uint8_t> encode_settings(const Settings &s) {
   put_str(out, s.panel_password);
   put_str(out, s.ap_password);
   out.push_back(s.buzzer ? 1 : 0);
+  out.push_back(s.auto_update ? 1 : 0);
   return out;
 }
 
@@ -156,9 +157,16 @@ bool decode_settings(const uint8_t *data, size_t len, Settings &out) {
   // bajt buzzera doszedł później: starszy zapis go nie ma (buzzer wyłączony)
   if (!r.at_end()) {
     uint8_t b;
-    if (!r.u8(b) || b > 1 || !r.at_end())
+    if (!r.u8(b) || b > 1)
       return false;
     s.buzzer = b == 1;
+    // bajt aktualizacji automatycznej doszedł jeszcze później
+    if (!r.at_end()) {
+      uint8_t a;
+      if (!r.u8(a) || a > 1 || !r.at_end())
+        return false;
+      s.auto_update = a == 1;
+    }
   }
   out = std::move(s);
   return true;

@@ -87,7 +87,8 @@ TEST(settings_buzzer_domyslnie_wylaczony_i_zgodnosc_wsteczna) {
   CHECK(!def.buzzer);
   // zapis sprzed dodania buzzera (bez ostatniego bajtu) wczytuje się z buzzerem wyłączonym
   std::vector<uint8_t> old = encode_settings(Settings{"tajne123", "apaphaslo", true});
-  old.pop_back();
+  old.pop_back();  // bajt aktualizacji automatycznej
+  old.pop_back();  // bajt buzzera
   CHECK(decode_settings(old.data(), old.size(), out));
   CHECK(!out.buzzer);
   CHECK_EQ(out.ap_password, "apaphaslo");
@@ -95,6 +96,17 @@ TEST(settings_buzzer_domyslnie_wylaczony_i_zgodnosc_wsteczna) {
   auto blob = encode_settings(Settings{"", "", true});
   CHECK(decode_settings(blob.data(), blob.size(), out));
   CHECK(out.buzzer);
+  // aktualizacja automatyczna: domyślnie wyłączona, zapis sprzed jej dodania się wczytuje
+  CHECK(!def.auto_update);
+  Settings with_auto{"", "", true, true};
+  auto ab = encode_settings(with_auto);
+  CHECK(decode_settings(ab.data(), ab.size(), out));
+  CHECK(out.auto_update && out.buzzer);
+  ab.pop_back();
+  CHECK(decode_settings(ab.data(), ab.size(), out));
+  CHECK(!out.auto_update && out.buzzer);
+  ab.push_back(2);
+  CHECK(!decode_settings(ab.data(), ab.size(), out));
   // zła wartość bajtu
   blob.back() = 2;
   CHECK(!decode_settings(blob.data(), blob.size(), out));

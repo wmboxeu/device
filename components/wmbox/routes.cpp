@@ -22,6 +22,9 @@ constexpr Fixed kFixed[] = {
     {"/api/system/buzzer", Action::METHOD_NOT_ALLOWED, Action::SYS_BUZZER},
     {"/api/system/restart", Action::METHOD_NOT_ALLOWED, Action::SYS_RESTART},
     {"/api/system/factory-reset", Action::METHOD_NOT_ALLOWED, Action::SYS_FACTORY_RESET},
+    {"/api/system/update/check", Action::METHOD_NOT_ALLOWED, Action::SYS_UPDATE_CHECK},
+    {"/api/system/update/install", Action::METHOD_NOT_ALLOWED, Action::SYS_UPDATE_INSTALL},
+    {"/api/system/update/auto", Action::METHOD_NOT_ALLOWED, Action::SYS_UPDATE_AUTO},
     {"/api/history", Action::HISTORY, Action::METHOD_NOT_ALLOWED},
     {"/api/history.csv", Action::HISTORY_CSV, Action::METHOD_NOT_ALLOWED},
     {"/api/integrations", Action::INTEGRATIONS, Action::METHOD_NOT_ALLOWED},
@@ -51,6 +54,10 @@ Route route_request(HttpVerb verb, std::string_view path) {
   Route r;
   if (path == "/" || path == "/index.html") {
     r.action = verb == HttpVerb::GET ? Action::PANEL : Action::NONE;
+    return r;
+  }
+  if (path == "/update") {
+    r.action = verb == HttpVerb::POST ? Action::OTA_UPLOAD : Action::NONE;
     return r;
   }
   if (path != "/api" && !starts_with(path, "/api/"))
@@ -84,6 +91,37 @@ Route route_request(HttpVerb verb, std::string_view path) {
 
   r.action = Action::NOT_FOUND;
   return r;
+}
+
+namespace {
+bool equal_ignore_case(std::string_view a, std::string_view b) {
+  if (a.size() != b.size())
+    return false;
+  for (size_t i = 0; i < a.size(); i++) {
+    char x = a[i], y = b[i];
+    if (x >= 'A' && x <= 'Z')
+      x = static_cast<char>(x - 'A' + 'a');
+    if (y >= 'A' && y <= 'Z')
+      y = static_cast<char>(y - 'A' + 'a');
+    if (x != y)
+      return false;
+  }
+  return true;
+}
+}  // namespace
+
+bool origin_allowed(std::string_view origin, std::string_view host) {
+  if (origin.empty())
+    return true;
+  constexpr std::string_view kHttp = "http://";
+  constexpr std::string_view kHttps = "https://";
+  if (starts_with(origin, kHttp))
+    origin.remove_prefix(kHttp.size());
+  else if (starts_with(origin, kHttps))
+    origin.remove_prefix(kHttps.size());
+  else
+    return false;  // "null", file://, inne schematy
+  return !host.empty() && equal_ignore_case(origin, host);
 }
 
 PublicAsset public_asset(HttpVerb verb, std::string_view path) {

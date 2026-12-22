@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { Info, RotateCw, Save, Trash2, Upload } from 'lucide-preact';
+import { Download, Info, RefreshCw, RotateCw, Save, Trash2, Upload } from 'lucide-preact';
 import { postJson } from '../api.js';
 import { importText, uptimeText } from '../format.js';
 import { ErrorText, Notice } from '../ui.jsx';
@@ -141,7 +141,93 @@ function sendFirmware(file, onProgress) {
   });
 }
 
-function FirmwareUpdate() {
+/** Sprawdzanie i instalacja najnowszej wersji z wmbox.eu (firmware pobiera ją sam) oraz tryb automatyczny. */
+function OnlineUpdate({ status, reloadStatus }) {
+  const [state, run, messages] = useAction();
+  const u = status && status.update;
+  if (!u || !u.supported) return null;
+  const installing = u.state === 'installing';
+  const noPassword = !status.password_set;  // firmware nie instaluje bez hasła panelu
+  const known = u.state === 'available' || u.state === 'up_to_date';
+
+  const check = () =>
+    run(async () => {
+      await postJson('/api/system/update/check');
+      // wynik sprawdzenia manifestu pojawia się w statusie po chwili
+      setTimeout(reloadStatus, 2000);
+      setTimeout(reloadStatus, 6000);
+      return t('update.checked');
+    });
+
+  const install = () => {
+    if (!confirm(t('update.installAsk', { version: u.latest }))) return;
+    run(async () => {
+      await postJson('/api/system/update/install');
+      reloadStatus();
+      return t('update.installStarted');
+    });
+  };
+
+  const toggleAuto = (e) => {
+    const enabled = e.currentTarget.checked;
+    run(async () => {
+      await postJson('/api/system/update/auto', { enabled });
+      reloadStatus();
+      return t(enabled ? 'update.autoOn' : 'update.autoOff');
+    });
+  };
+
+  return (
+    <div class="panel-form">
+      <h2>{t('update.title')}</h2>
+      <p class="lead-text">{t('update.lead')}</p>
+      <dl class="facts">
+        <dt>{t('update.current')}</dt>
+        <dd>{u.current}</dd>
+        <dt>{t('update.latest')}</dt>
+        <dd>{u.latest || '—'}</dd>
+      </dl>
+      {installing ? (
+        <Notice icon={Info}>{t('update.installing')}</Notice>
+      ) : u.state === 'available' ? (
+        <Notice icon={Info}>{t('update.available', { version: u.latest })}</Notice>
+      ) : u.state === 'up_to_date' ? (
+        <Notice>{t('update.upToDate')}</Notice>
+      ) : (
+        <p class="muted">{t('update.unknown')}</p>
+      )}
+      {u.state === 'available' && u.release_url && (
+        <p>
+          <a href={u.release_url} target="_blank" rel="noopener noreferrer">
+            {t('update.releaseNotes')}
+          </a>
+        </p>
+      )}
+      {noPassword && <Notice icon={Info}>{t('fw.updNeedPw')}</Notice>}
+      <label class="check">
+        <input type="checkbox" checked={!!u.auto} onChange={toggleAuto} disabled={state.busy || installing || (noPassword && !u.auto)} />
+        <span>{t('update.auto')}</span>
+        <small>{t('update.autoHint')}</small>
+      </label>
+      {messages}
+      <div class="form-actions">
+        <button type="button" class="quiet" onClick={check} disabled={state.busy || installing}>
+          <RefreshCw />
+          {t('update.check')}
+        </button>
+        {u.state === 'available' && (
+          <button type="button" onClick={install} disabled={state.busy || noPassword}>
+            <Download />
+            {t('update.install')}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function FirmwareUpdate({ status }) {
+  const noPassword = !!status && !status.password_set;  // firmware odrzuca /update bez hasła panelu
   const [file, setFile] = useState(null);
   const [pct, setPct] = useState(null);
   const [state, run, messages] = useAction();
@@ -173,12 +259,13 @@ function FirmwareUpdate() {
       <p class="lead-text">{t('system.fwLead')}</p>
       <label>
         <span>{t('system.fwFile')}</span>
-        <input type="file" accept=".bin" onChange={(e) => setFile(e.currentTarget.files[0] || null)} disabled={state.busy} />
+        <input type="file" accept=".bin" onChange={(e) => setFile(e.currentTarget.files[0] || null)} disabled={state.busy || noPassword} />
       </label>
+      {noPassword && <Notice icon={Info}>{t('fw.otaNeedPw')}</Notice>}
       {pct !== null && <progress max="100" value={pct} aria-label={t('system.fwProgress', { pct })} />}
       {messages}
       <div class="form-actions">
-        <button type="submit" disabled={state.busy || !file}>
+        <button type="submit" disabled={state.busy || !file || noPassword}>
           <Upload />
           {t('system.fwUpload')}
         </button>
@@ -263,7 +350,10 @@ export function System({ status, reloadStatus }) {
         <Buzzer status={status} reloadStatus={reloadStatus} />
       </section>
       <section>
-        <FirmwareUpdate />
+        <OnlineUpdate status={status} reloadStatus={reloadStatus} />
+      </section>
+      <section>
+        <FirmwareUpdate status={status} />
       </section>
       <section>
         <Maintenance />

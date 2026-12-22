@@ -11,7 +11,7 @@ Odbiornik **wM-Bus** (liczniki wody, ciepła, prądu, gazu) na module **M5Stack 
 - Integracje: **Home Assistant** (MQTT discovery), **Blynk**, natywne API ESPHome.
 - Wyświetlacz OLED 64x48 z kartą każdego licznika i stroną statusu.
 - Sygnalizacja: LED RGB (kolor zależny od rodzaju licznika) i opcjonalny buzzer.
-- Aktualizacja firmware przez WWW (OTA `web_server`).
+- Aktualizacja firmware przez WWW (OTA `web_server`, tylko przy ustawionym haśle panelu) oraz sprawdzanie najnowszej wersji na wmbox.eu z przyciskiem **Aktualizuj** i opcjonalną aktualizacją automatyczną (panel, zakładka System).
 
 ## Sprzęt
 
@@ -59,7 +59,7 @@ Kolory LED przy telegramie dodanego licznika: zielony — prąd, niebieski — w
 
 ### Firmware
 
-Wymaga ESPHome (projekt budowany na wersji `2026.11.1`):
+Wymaga ESPHome (projekt budowany na obrazie ESPHome `latest`):
 
 ```bash
 esphome compile wmbox.yaml
@@ -91,7 +91,7 @@ git tag v1.2.0 && git push origin v1.2.0                  # stable
 git tag v1.3.0-beta.1 && git push origin v1.3.0-beta.1    # beta
 ```
 
-Workflow uruchamia testy, kompiluje firmware z numerem z tagu, dołącza pliki `.bin` do wydania na GitHubie i commituje je do repozytorium `wmboxeu/landing` (`public/firmware/stable|beta`, a dla stable także `ota/wmbox.ota.bin`). Ten push uruchamia wdrożenie SFTP strony. Jednorazowo dodaj w tym repozytorium sekret `LANDING_PUSH_TOKEN` (token z uprawnieniem *Contents: read and write* do `wmboxeu/landing`).
+Workflow uruchamia testy, kompiluje firmware z numerem z tagu, dołącza pliki `.bin` do wydania na GitHubie i commituje je do repozytorium `wmboxeu/landing` (`public/firmware/stable|beta`, a dla stable także `ota/wmbox.ota.bin`). Workflow zapisuje też `manifest.json` (wersja, md5, ścieżka OTA); urządzenie czyta `https://wmbox.eu/firmware/stable/manifest.json`, żeby poznać najnowszą wersję, więc aktualizacje pojawią się dopiero po pierwszym wydaniu zrobionym tym workflow. Ten push uruchamia wdrożenie SFTP strony. Jednorazowo dodaj w tym repozytorium sekret `LANDING_PUSH_TOKEN` (token z uprawnieniem *Contents: read and write* do `wmboxeu/landing`).
 
 ## API HTTP
 

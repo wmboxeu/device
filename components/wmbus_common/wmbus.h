@@ -323,8 +323,13 @@ private:
   Telegram(const Telegram &t) = default;
 
 public:
+  // Set collect_explanations to false before parsing to avoid analysis data.
   Telegram() = default;
+  explicit Telegram(bool collect_explanations)
+      : collect_explanations_(collect_explanations) {}
   Telegram& operator=(const Telegram &t) = default;
+  Telegram(Telegram &&t) = default;
+  Telegram& operator=(Telegram &&t) = default;
 
   AboutTelegram about;
 
@@ -434,7 +439,7 @@ public:
   int format_signature{};
 
   std::vector<uchar> frame;  // Content of frame, potentially decrypted.
-  std::vector<uchar> parsed; // Parsed bytes with explanations.
+  std::vector<uchar> parsed; // Parsed bytes, used for data offsets.
   int header_size{};         // Size of headers before the APL content.
   int suffix_size{}; // Size of suffix after the APL content. Usually empty, but
                      // can be MACs!
@@ -460,7 +465,9 @@ public:
   bool parseMBUSHeader(std::vector<uchar> &input_frame);
   bool parseMBUS(std::vector<uchar> &input_frame, MeterKeys *mk, bool warn);
 
-  bool parseWMBUSHeader(std::vector<uchar> &input_frame);
+  // addresses_only skips payload parsing and collects header addresses only.
+  bool parseWMBUSHeader(std::vector<uchar> &input_frame,
+                        bool addresses_only = false);
   bool parseWMBUS(std::vector<uchar> &input_frame, MeterKeys *mk, bool warn);
 
   bool parseHANHeader(std::vector<uchar> &input_frame);
@@ -486,12 +493,14 @@ public:
   void addSpecialExplanation(int offset, int len, KindOfData k, Understanding u,
                              const char *fmt, ...);
   void explainParse(std::string intro, int from);
+  // If explanations were disabled, returns an error and sets lengths to -1.
   std::string analyzeParse(OutputFormat o, int *content_length,
                            int *understood_content_length);
 
   bool parserWarns() { return parser_warns_; }
   bool isSimulated() { return is_simulated_; }
   bool beingAnalyzed() { return being_analyzed_; }
+  bool collectsExplanations() const { return collect_explanations_; }
   void markAsSimulated() { is_simulated_ = true; }
   void markAsBeingAnalyzed() { being_analyzed_ = true; }
 
@@ -507,6 +516,7 @@ public:
 private:
   bool is_simulated_{};
   bool being_analyzed_{};
+  bool collect_explanations_ = true;
   bool parser_warns_ = true;
   MeterKeys *meter_keys{};
 
@@ -520,7 +530,8 @@ private:
   bool parseELL(std::vector<uchar>::iterator &pos);
   bool parseNWL(std::vector<uchar>::iterator &pos);
   bool parseAFL(std::vector<uchar>::iterator &pos);
-  bool parseTPL(std::vector<uchar>::iterator &pos);
+  bool parseTPL(std::vector<uchar>::iterator &pos,
+                bool addresses_only = false);
 
   void printDLL();
   void printELL();

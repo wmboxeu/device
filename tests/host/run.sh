@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Testy na hoście: uruchamiane w kontenerze ghcr.io/esphome/esphome:2026.11.1
+# Testy na hoście: uruchamiane w kontenerze ghcr.io/esphome/esphome:latest
 # (projekt zamontowany w /w, cache w /cache). Wywołanie: bash tools/test-host.sh
 set -euo pipefail
 
@@ -30,7 +30,7 @@ fi
 
 # 4. Czyste źródła komponentu (te, które już istnieją) i testy
 SRCS=()
-for f in config json_writer detect reading_filter history history_keeper legacy_import history_views meter_engine views routes ha_fields integrations_config ha_discovery ha_history meter_catalogs blynk_config blynk_batch ha_publisher blynk_publisher ha_views blynk_views mqtt_queue mqtt_resync; do
+for f in config json_writer detect reading_filter history history_keeper legacy_import history_views meter_engine views routes ha_fields integrations_config ha_discovery ha_history meter_catalogs blynk_config blynk_batch ha_publisher blynk_publisher ha_views blynk_views mqtt_queue mqtt_resync updates; do
   if [ -f "$W/components/wmbox/$f.cpp" ]; then
     SRCS+=("$W/components/wmbox/$f.cpp")
   fi

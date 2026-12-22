@@ -11,7 +11,7 @@ A **wM-Bus** receiver (water, heat, electricity and gas meters) built on the **M
 - Integrations: **Home Assistant** (MQTT discovery), **Blynk**, native ESPHome API.
 - 64x48 OLED display with a card for each meter and a status page.
 - Indication: RGB LED (colour depends on meter type) and an optional buzzer.
-- Firmware updates over the web (OTA via `web_server`).
+- Firmware updates over the web (OTA via `web_server`, only with a panel password set), plus a check against wmbox.eu with an **Update** button and an optional automatic update (panel, System tab).
 
 ## Hardware
 
@@ -59,7 +59,7 @@ LED colours on a telegram from a configured meter: green for electricity, blue f
 
 ### Firmware
 
-Requires ESPHome (the project is built with version `2026.11.1`):
+Requires ESPHome (the project is built with the `latest` ESPHome image):
 
 ```bash
 esphome compile wmbox.yaml
@@ -91,7 +91,7 @@ git tag v1.2.0 && git push origin v1.2.0          # stable
 git tag v1.3.0-beta.1 && git push origin v1.3.0-beta.1   # beta
 ```
 
-The workflow runs the host tests, compiles with the tag as the firmware version, attaches the `.bin` files to a GitHub release and commits them to the `wmboxeu/landing` repository (`public/firmware/stable|beta`, plus `ota/wmbox.ota.bin` for stable). That push starts the landing site's own SFTP deploy. One-time setup: add the secret `LANDING_PUSH_TOKEN` (fine-grained token with *Contents: read and write* on `wmboxeu/landing`) to this repository.
+The workflow runs the host tests, compiles with the tag as the firmware version, attaches the `.bin` files to a GitHub release and commits them to the `wmboxeu/landing` repository (`public/firmware/stable|beta`, plus `ota/wmbox.ota.bin` for stable). The workflow also writes `manifest.json` (version, md5, OTA path) next to the firmware; the device reads `https://wmbox.eu/firmware/stable/manifest.json` to learn the latest version, so updates appear only after the first release made with this workflow. That push starts the landing site's own SFTP deploy. One-time setup: add the secret `LANDING_PUSH_TOKEN` (fine-grained token with *Contents: read and write* on `wmboxeu/landing`) to this repository.
 
 ## HTTP API
 

@@ -11,6 +11,7 @@ enum class HttpVerb { GET, POST, OTHER };
 enum class Action {
   NONE,  // nie nasz adres: zostaje dla innych obsług serwera www
   PANEL,
+  OTA_UPLOAD,  // POST /update (wgrywanie firmware z ota: web_server); nasz handler przejmuje je tylko bez hasła panelu
   STATUS,
   METERS_LIST,
   METER_ADD,
@@ -25,6 +26,9 @@ enum class Action {
   SYS_BUZZER,
   SYS_RESTART,
   SYS_FACTORY_RESET,
+  SYS_UPDATE_CHECK,    // POST /api/system/update/check
+  SYS_UPDATE_INSTALL,  // POST /api/system/update/install
+  SYS_UPDATE_AUTO,     // POST /api/system/update/auto {enabled}
   HISTORY,      // GET /api/history?id=&period=days|months
   HISTORY_CSV,  // GET /api/history.csv?id=&period=days|months
   INTEGRATIONS,    // GET /api/integrations
@@ -45,6 +49,11 @@ struct Route {
 };
 
 Route route_request(HttpVerb verb, std::string_view path);
+
+// Ochrona przed CSRF: przeglądarka dokłada do zapytania z innej strony nagłówek Origin. POST jest dozwolony,
+// gdy Origin nie ma (curl, skrypty, starsze przeglądarki przy tym samym źródle) albo jego host (z portem) jest
+// taki sam jak w nagłówku Host. "null" i obce hosty są odrzucane.
+bool origin_allowed(std::string_view origin, std::string_view host);
 
 // Pliki dostępne bez logowania (manifest i ikony: przeglądarka pobiera je bez danych logowania).
 enum class PublicAsset { NONE, MANIFEST, ICON_192, ICON_512, APPLE_TOUCH_ICON, FAVICON, LANG };

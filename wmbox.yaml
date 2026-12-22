@@ -63,6 +63,21 @@ ota:
   # tylko przez www: platforma "esphome" wymaga stałego klucza w firmware,
   # a klucz API dostarcza Home Assistant dopiero po instalacji
   - platform: web_server
+  # aktualizacja z wmbox.eu (przycisk i tryb automatyczny w panelu, zakładka System)
+  - platform: http_request
+
+http_request:
+  verify_ssl: true      # certyfikat wmbox.eu sprawdzany pakietem CA z ESP-IDF
+  timeout: 20s
+  watchdog_timeout: 30s
+
+update:
+  - platform: http_request
+    id: wmbox_update
+    name: "Firmware"
+    # manifest buduje workflow release (public/firmware/stable/manifest.json w repo landing)
+    source: https://wmbox.eu/firmware/stable/manifest.json
+    update_interval: 6h
 
 wifi:
   # bez sieci w firmware: zapisuje ją captive portal albo panel (zakładka Wi-Fi)
@@ -148,6 +163,7 @@ wmbus_radio:
 wmbox:
   id: wmbox_core
   radio_id: radio
+  update_id: wmbox_update
   time_id: sntp_time
   # telegram dodanego licznika: błysk LED w kolorze rodzaju licznika i dźwięk
   on_telegram:

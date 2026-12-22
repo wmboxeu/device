@@ -227,7 +227,9 @@ const MeterState *MeterEngine::handle_frame(std::vector<uint8_t> &frame, int rss
   this->frames_total_++;
   this->last_rssi_ = rssi;
 
-  Telegram hdr;
+  // false: bez tekstowych opisów bajtów (explanations), których wmbox nie używa; adresy, nagłówek i
+  // pola szyfrowania wypełniają się tak samo, a każda ramka zajmuje mniej sterty
+  Telegram hdr(false);
   std::vector<uchar> copy(frame.begin(), frame.end());
   if (frame.size() < 10 || !hdr.parseHeader(copy) || hdr.addresses.empty())
     return nullptr;
@@ -297,7 +299,7 @@ const MeterState *MeterEngine::handle_frame(std::vector<uint8_t> &frame, int rss
   AboutTelegram about("wmbox", rssi, FrameType::WMBUS);
   std::vector<Address> addresses;
   bool id_match = false;
-  Telegram out;
+  Telegram out(false);  // handleTelegram parsuje wtedy też bez opisów (patrz meters.h)
   const bool ok = slot->meter->handleTelegram(about, frame, false, &addresses, &id_match, &out);  // ramka przez kopię
   if (out.decryption_failed) {
     st.status = MeterStatus::DECRYPT_ERROR;

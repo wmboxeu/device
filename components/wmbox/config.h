@@ -26,6 +26,7 @@ struct Settings {
   std::string panel_password;  // "" = panel bez hasła
   std::string ap_password;     // "" = otwarte AP
   bool buzzer{false};          // dźwięk przy odebranej ramce; domyślnie wyłączony
+  bool auto_update{false};     // sam instaluje nowszą wersję z wmbox.eu; domyślnie wyłączone
 };
 
 // Normalizacja: usuwa spacje, '-', prefiks 0x. false gdy wynik niepoprawny (out bez zmian).

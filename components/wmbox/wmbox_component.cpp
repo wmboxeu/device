@@ -135,6 +135,9 @@ void WmboxComponent::setup() {
   this->refresh_nearby_cache_();
   this->refresh_integrations_cache_();
   this->refresh_status_cache_();
+  // wynik sprawdzenia manifestu i postęp od razu w panelu (bez czekania na 5 s odświeżania)
+  if (this->update_ != nullptr)
+    this->update_->add_on_state_callback([this]() { this->refresh_status_cache_(); });
 }
 
 void WmboxComponent::dump_config() {
@@ -198,6 +201,7 @@ void WmboxComponent::loop() {
   }
   this->ha_loop_(now);
   this->blynk_loop_(now);
+  this->update_loop_(now);
 }
 
 void WmboxComponent::on_shutdown() { this->keeper_.flush_open(); }
@@ -316,6 +320,7 @@ std::string WmboxComponent::build_status_json_() {
   w.key("last_rssi").int_value(this->engine_->last_rssi());
   w.key("password_set").bool_value(this->has_panel_password());
   w.key("buzzer").bool_value(this->settings_.buzzer);
+  w.key("update").raw_value(update_json(this->update_view_()));
   w.key("meters").int_value(static_cast<int64_t>(this->engine_->meter_count()));
   w.key("max_meters").int_value(static_cast<int64_t>(this->engine_->max_meters()));
   w.key("time_valid").bool_value(this->time_ != nullptr && this->time_->now().is_valid());
@@ -787,6 +792,7 @@ std::string WmboxComponent::history_export(const std::string &id, bool months, b
 bool WmboxComponent::save_settings_() { return this->store_.save("settings", encode_settings(this->settings_)); }
 
 void WmboxComponent::apply_auth_() {
+  this->panel_password_set_.store(!this->settings_.panel_password.empty());
   auto *base = web_server_base::global_web_server_base;
   if (base == nullptr)
     return;
@@ -823,6 +829,100 @@ std::string WmboxComponent::set_ap_password(const std::string &pw) {
     return "Nie udało się zapisać ustawień.";
   ESP_LOGI(TAG, "Zmieniono haslo AP (po restarcie)");
   return "";
+}
+
+UpdateView WmboxComponent::update_view_() const {
+  UpdateView v;
+  v.auto_update = this->settings_.auto_update;
+  v.current = ESPHOME_PROJECT_VERSION;
+  if (this->update_ == nullptr) {
+    v.available = false;
+    return v;
+  }
+  const auto &info = this->update_->update_info;
+  switch (this->update_->state) {
+    case update::UPDATE_STATE_NO_UPDATE:
+      v.state = UpdateState::NO_UPDATE;
+      break;
+    case update::UPDATE_STATE_AVAILABLE:
+      v.state = UpdateState::AVAILABLE;
+      break;
+    case update::UPDATE_STATE_INSTALLING:
+      v.state = UpdateState::INSTALLING;
+      break;
+    default:
+      break;
+  }
+  if (this->install_pending_ && v.state == UpdateState::AVAILABLE)
+    v.state = UpdateState::INSTALLING;
+  v.latest = info.latest_version;
+  v.summary = info.summary;
+  v.release_url = info.release_url;
+  v.progress_known = info.has_progress;
+  v.progress_pct = static_cast<int>(info.progress);
+  return v;
+}
+
+std::string WmboxComponent::check_update() {
+  if (this->update_ == nullptr)
+    return "Aktualizacje nie są dostępne w tym firmware.";
+  if (this->update_->state == update::UPDATE_STATE_INSTALLING || this->install_pending_)
+    return "Trwa instalacja aktualizacji.";
+  this->update_->check();
+  ESP_LOGI(TAG, "Sprawdzam aktualizacje (wmbox.eu)");
+  return "";
+}
+
+std::string WmboxComponent::install_update() {
+  if (this->update_ == nullptr)
+    return "Aktualizacje nie są dostępne w tym firmware.";
+  if (!this->has_panel_password())
+    return UPDATE_NEEDS_PASSWORD;
+  if (this->update_->state != update::UPDATE_STATE_AVAILABLE)
+    return "Brak nowszej wersji do zainstalowania.";
+  this->install_pending_ = true;
+  this->refresh_status_cache_();
+  return "";
+}
+
+std::string WmboxComponent::set_auto_update(bool on) {
+  if (on && !this->has_panel_password())
+    return UPDATE_NEEDS_PASSWORD;
+  this->settings_.auto_update = on;
+  if (!this->save_settings_())
+    return "Nie udało się zapisać ustawień.";
+  this->auto_tried_version_.clear();
+  this->refresh_status_cache_();
+  ESP_LOGI(TAG, "Aktualizacja automatyczna: %s", on ? "wlaczona" : "wylaczona");
+  return "";
+}
+
+void WmboxComponent::update_loop_(uint32_t now) {
+  if (this->update_ == nullptr)
+    return;
+  // bez hasła panelu nic się nie instaluje samo (np. po jego usunięciu przy włączonej aktualizacji automatycznej)
+  if (!this->has_panel_password()) {
+    this->install_pending_ = false;
+    return;
+  }
+  if (!this->install_pending_ && this->settings_.auto_update && now > 60000 &&
+      this->update_->state == update::UPDATE_STATE_AVAILABLE) {
+    // jedna próba na wersję: po błędzie nie wracamy do instalacji w kółko (kolejna wersja albo przycisk w panelu)
+    const std::string &latest = this->update_->update_info.latest_version;
+    if (!latest.empty() && latest != this->auto_tried_version_) {
+      this->auto_tried_version_ = latest;
+      this->install_pending_ = true;
+      ESP_LOGI(TAG, "Aktualizacja automatyczna do %s", latest.c_str());
+    }
+  }
+  if (!this->install_pending_)
+    return;
+  this->install_pending_ = false;
+  if (this->update_->state != update::UPDATE_STATE_AVAILABLE)
+    return;
+  this->keeper_.flush_open();  // zapis rekordu otwartego dnia przed restartem po wgraniu
+  ESP_LOGI(TAG, "Instaluję aktualizację");
+  this->update_->perform();
 }
 
 std::string WmboxComponent::set_buzzer(bool on) {

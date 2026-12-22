@@ -30,6 +30,30 @@ TEST(routes_simple_api) {
   CHECK(get("/api/system/buzzer").action == Action::METHOD_NOT_ALLOWED);
   CHECK(post("/api/system/restart").action == Action::SYS_RESTART);
   CHECK(post("/api/system/factory-reset").action == Action::SYS_FACTORY_RESET);
+  CHECK(post("/api/system/update/check").action == Action::SYS_UPDATE_CHECK);
+  CHECK(post("/api/system/update/install").action == Action::SYS_UPDATE_INSTALL);
+  CHECK(post("/api/system/update/auto").action == Action::SYS_UPDATE_AUTO);
+  CHECK(get("/api/system/update/install").action == Action::METHOD_NOT_ALLOWED);  // instalacja tylko POST-em
+}
+
+TEST(routes_ota_upload_tylko_post) {
+  CHECK(post("/update").action == Action::OTA_UPLOAD);
+  CHECK(get("/update").action == Action::NONE);  // reszta należy do serwera www ESPHome
+  CHECK(post("/updates").action == Action::NONE);
+}
+
+TEST(origin_allowed_blokuje_obce_zrodla) {
+  CHECK(origin_allowed("", "wmbox.local"));                     // bez Origin: curl, skrypty
+  CHECK(origin_allowed("http://wmbox.local", "wmbox.local"));   // panel z tego samego adresu
+  CHECK(origin_allowed("http://WMBOX.local", "wmbox.local"));   // wielkość liter bez znaczenia
+  CHECK(origin_allowed("http://192.168.1.20:80", "192.168.1.20:80"));
+  CHECK(origin_allowed("https://wmbox.local", "wmbox.local"));
+  CHECK(!origin_allowed("http://zlosliwa.example", "wmbox.local"));
+  CHECK(!origin_allowed("http://wmbox.local.zlosliwa.example", "wmbox.local"));
+  CHECK(!origin_allowed("http://wmbox.local:8080", "wmbox.local"));  // inny port to inne źródło
+  CHECK(!origin_allowed("null", "wmbox.local"));                // np. strona z file:// albo sandbox
+  CHECK(!origin_allowed("file://", "wmbox.local"));
+  CHECK(!origin_allowed("http://wmbox.local", ""));             // brak Host: nie ufamy
 }
 
 TEST(routes_meter_id_from_path) {

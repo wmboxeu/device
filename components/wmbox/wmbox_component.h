@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <deque>
 #include <functional>
 #include <map>
@@ -17,6 +18,7 @@
 #include "esphome/core/component.h"
 #include "esphome/core/helpers.h"
 #include "esphome/components/time/real_time_clock.h"
+#include "esphome/components/update/update_entity.h"
 #include "esphome/components/wmbus_radio/component.h"
 
 #include "blynk_config.h"
@@ -29,18 +31,22 @@
 #include "meter_engine.h"
 #include "mqtt_link.h"
 #include "nvs_store.h"
+#include "updates.h"
 #include "views.h"
 
 namespace esphome::wmbox {
 
 // wynik run_in_loop, gdy pętla nie zdążyła wykonać operacji
 inline constexpr const char *RUN_TIMEOUT = "__timeout__";
+// instalacja i aktualizacja automatyczna wymagają hasła panelu (bez niego panel jest otwarty dla całej sieci)
+inline constexpr const char *UPDATE_NEEDS_PASSWORD = "Ustaw hasło panelu (zakładka System), żeby instalować aktualizacje.";
 
 class WmboxComponent : public Component {
  public:
   void set_radio(wmbus_radio::Radio *radio) { this->radio_ = radio; }
   void set_max_meters(uint8_t n);
   void set_time(time::RealTimeClock *clock) { this->time_ = clock; }
+  void set_update(update::UpdateEntity *u) { this->update_ = u; }
 
   float get_setup_priority() const override;  // setup_priority::WIFI + 1: przed Wi-Fi i web_server
   void setup() override;
@@ -77,12 +83,17 @@ class WmboxComponent : public Component {
   std::string set_panel_password(const std::string &pw);
   std::string set_ap_password(const std::string &pw);  // działa po restarcie
   std::string set_buzzer(bool on);
+  // Aktualizacje z wmbox.eu (update: http_request z wmbox.yaml)
+  std::string check_update();          // zleca sprawdzenie manifestu; wynik pojawia się w status.update
+  std::string install_update();        // instalacja rusza w następnym obiegu pętli (ESPHome blokuje pętlę)
+  std::string set_auto_update(bool on);
   bool buzzer_enabled() const { return this->settings_.buzzer; }
   std::string save_wifi(const std::string &ssid, const std::string &password);
   void reset_passwords();
   void factory_reset();
   void schedule_restart();
-  bool has_panel_password() const { return !this->settings_.panel_password.empty(); }
+  // czytane też z wątku serwera www (canHandle), więc osobna flaga zamiast odczytu napisu z ustawień
+  bool has_panel_password() const { return this->panel_password_set_.load(); }
   size_t meter_count() const { return this->engine_->meter_count(); }
   OledCard oled_card(size_t idx) const;
   void add_on_telegram_callback(std::function<void(std::string)> &&cb) { this->telegram_callbacks_.add(std::move(cb)); }
@@ -107,6 +118,8 @@ class WmboxComponent : public Component {
   void refresh_status_cache_();
   std::string build_status_json_();
   std::string build_wifi_json_();
+  UpdateView update_view_() const;
+  void update_loop_(uint32_t now);
   void history_tick_();
   void history_reading_(const MeterState &m);
   HaMeterInfo meter_info_(const MeterState &m) const;
@@ -145,9 +158,13 @@ class WmboxComponent : public Component {
   LinkError last_blynk_error_{LinkError::NONE};
   BlynkProblem last_blynk_problem_{BlynkProblem::NONE};
   time::RealTimeClock *time_{nullptr};
+  update::UpdateEntity *update_{nullptr};
+  bool install_pending_{false};      // panel albo aktualizacja automatyczna zleciły instalację
+  std::string auto_tried_version_;   // wersja, której automatyczna instalacja już była próbowana (bez pętli po błędzie)
   uint32_t last_tick_ms_{0};
   uint32_t last_flush_ms_{0};
   Settings settings_;
+  std::atomic<bool> panel_password_set_{false};  // ustawiana w apply_auth_
   CallbackManager<void(std::string)> telegram_callbacks_;
 
   std::mutex queue_mutex_;

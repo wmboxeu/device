@@ -57,7 +57,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/esphome-data"
           docker run --rm -v "$PWD":/config -v "$RUNNER_TEMP/esphome-data":/data \
             -e ESPHOME_DATA_DIR=/data \
-            ghcr.io/esphome/esphome:2026.11.1 compile wmbox.yaml
+            ghcr.io/esphome/esphome:latest compile wmbox.yaml
 
       - name: Collect the .bin files
         run: |
@@ -70,11 +70,40 @@ jobs:
           sudo chown -R "$USER" out
           ls -l out
 
+      - name: Build the update manifest
+        # Plik czytany przez samo urządzenie (update: http_request w wmbox.yaml): wersja, md5 i adres pliku OTA.
+        run: |
+          V="${{ steps.v.outputs.version }}"
+          CH="${{ steps.v.outputs.channel }}"
+          if [ "$CH" = stable ]; then OTA_PATH="/firmware/ota/wmbox.ota.bin"; else OTA_PATH="/firmware/beta/wmbox.ota.bin"; fi
+          MD5="$(md5sum out/wmbox.ota.bin | cut -d" " -f1)"
+          cat > out/manifest.json <<EOF
+          {
+            "name": "wmbox",
+            "version": "$V",
+            "builds": [
+              {
+                "chipFamily": "ESP32-C6",
+                "ota": {
+                  "path": "$OTA_PATH",
+                  "md5": "$MD5",
+                  "release_url": "https://github.com/wmboxeu/device/releases/tag/v$V",
+                  "summary": "wmbox $V"
+                }
+              }
+            ]
+          }
+          EOF
+          node -e "JSON.parse(require(\"fs\").readFileSync(\"out/manifest.json\",\"utf8\"))"
+          cat out/manifest.json
+
       - name: Publish to GitHub release
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          files: out/*.bin
+          files: |
+            out/*.bin
+            out/manifest.json
           prerelease: ${{ steps.v.outputs.channel == 'beta' }}
 
       - name: Check out the landing repository
@@ -91,7 +120,13 @@ jobs:
           V="${{ steps.v.outputs.version }}"
           mkdir -p "public/firmware/$CH" public/firmware/ota
           cp "../out/wmbox-$V.factory.bin" "public/firmware/$CH/"
-          if [ "$CH" = stable ]; then cp ../out/wmbox.ota.bin public/firmware/ota/wmbox.ota.bin; fi
+          # manifest.json mówi urządzeniom, jaka wersja jest najnowsza w kanale; urządzenia czytają stable/
+          cp ../out/manifest.json "public/firmware/$CH/manifest.json"
+          if [ "$CH" = stable ]; then
+            cp ../out/wmbox.ota.bin public/firmware/ota/wmbox.ota.bin
+          else
+            cp ../out/wmbox.ota.bin public/firmware/beta/wmbox.ota.bin
+          fi
           git config user.name "wmbox release bot"
           git config user.email "actions@users.noreply.github.com"
           git add public/firmware
