@@ -1,8 +1,13 @@
 name: Release firmware
 
-# Tag vX.Y.Z      -> stable channel (also refreshes the OTA file)
-# Tag vX.Y.Z-beta.N -> beta channel
+# Tag vX.Y.Z      -> stable channel (OTA file in public/firmware/ota/)
+# Tag vX.Y.Z-beta.N -> beta channel (OTA file in public/firmware/ota/beta/)
 # Can also be started by hand (Actions -> Run workflow) with a version number.
+#
+# The OTA file and manifest.json of a channel are replaced only by a version that is not lower
+# than the one already published there: ESPHome offers devices any version different from
+# the one they run, an older one too. A lower version only adds its factory.bin for the USB
+# installer. To roll back, release the old code under a new, higher number.
 #
 # The workflow compiles the firmware and commits the .bin files to the
 # wmboxeu/landing repository. A push to its main branch starts its own
@@ -75,7 +80,8 @@ jobs:
         run: |
           V="${{ steps.v.outputs.version }}"
           CH="${{ steps.v.outputs.channel }}"
-          if [ "$CH" = stable ]; then OTA_PATH="/firmware/ota/wmbox.ota.bin"; else OTA_PATH="/firmware/beta/wmbox.ota.bin"; fi
+          # Poza stable/ i beta/: instalator USB na stronie traktuje każdy .bin w tych folderach jak obraz do wgrania kablem.
+          if [ "$CH" = stable ]; then OTA_PATH="/firmware/ota/wmbox.ota.bin"; else OTA_PATH="/firmware/ota/beta/wmbox.ota.bin"; fi
           MD5="$(md5sum out/wmbox.ota.bin | cut -d" " -f1)"
           cat > out/manifest.json <<EOF
           {
@@ -118,15 +124,52 @@ jobs:
         run: |
           CH="${{ steps.v.outputs.channel }}"
           V="${{ steps.v.outputs.version }}"
-          mkdir -p "public/firmware/$CH" public/firmware/ota
+          mkdir -p "public/firmware/$CH"
           cp "../out/wmbox-$V.factory.bin" "public/firmware/$CH/"
-          # manifest.json mówi urządzeniom, jaka wersja jest najnowsza w kanale; urządzenia czytają stable/
-          cp ../out/manifest.json "public/firmware/$CH/manifest.json"
-          if [ "$CH" = stable ]; then
-            cp ../out/wmbox.ota.bin public/firmware/ota/wmbox.ota.bin
+
+          # manifest.json mówi urządzeniom, jaka wersja jest najnowsza w kanale; urządzenia czytają stable/.
+          # ESPHome proponuje każdą wersję inną niż zainstalowana, także starszą, więc plik OTA i manifest
+          # podmienia tylko wersja nie niższa od opublikowanej w tym kanale. Wypisuje "publish <opublikowana>"
+          # albo "skip <opublikowana>"; bez manifestu (pierwsze wydanie w kanale) zawsze publish.
+          VERDICT="$(node - "$V" "public/firmware/$CH/manifest.json" <<'JS'
+          const [next, file] = process.argv.slice(2);
+          let cur = '';
+          try { cur = JSON.parse(require('fs').readFileSync(file, 'utf8')).version || ''; } catch {}
+          const parse = v => {
+            const m = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(v);
+            return m && {n: [+m[1], +m[2], +m[3]], pre: m[4] ? m[4].split('.') : []};
+          };
+          // semver: numbers first, then a release is above its prereleases (1.0.0 > 1.0.0-beta.2 > 1.0.0-beta.1)
+          function cmp(a, b) {
+            for (let i = 0; i < 3; i++) if (a.n[i] !== b.n[i]) return a.n[i] - b.n[i];
+            if (!a.pre.length || !b.pre.length) return b.pre.length - a.pre.length;
+            for (let i = 0; i < Math.max(a.pre.length, b.pre.length); i++) {
+              const x = a.pre[i], y = b.pre[i];
+              if (x === undefined) return -1;
+              if (y === undefined) return 1;
+              const nx = /^\d+$/.test(x), ny = /^\d+$/.test(y);
+              if (nx && ny) { if (+x !== +y) return +x - +y; }
+              else if (nx !== ny) return nx ? -1 : 1;
+              else if (x !== y) return x < y ? -1 : 1;
+            }
+            return 0;
+          }
+          const a = parse(next), b = parse(cur);
+          if (!a) throw new Error('Bad version: ' + next);
+          console.log((b && cmp(a, b) < 0 ? 'skip ' : 'publish ') + cur);
+          JS
+          )"
+          CURRENT="${VERDICT#* }"
+          if [ "${VERDICT%% *}" = publish ]; then
+            if [ "$CH" = stable ]; then OTA_DIR=public/firmware/ota; else OTA_DIR=public/firmware/ota/beta; fi
+            mkdir -p "$OTA_DIR"
+            cp ../out/wmbox.ota.bin "$OTA_DIR/wmbox.ota.bin"
+            cp ../out/manifest.json "public/firmware/$CH/manifest.json"
+            echo "OTA ($CH): ${CURRENT:-none} -> $V"
           else
-            cp ../out/wmbox.ota.bin public/firmware/beta/wmbox.ota.bin
+            echo "::warning title=OTA not updated::$V is lower than $CURRENT, already published in $CH. Devices keep getting $CURRENT; only wmbox-$V.factory.bin is added for the USB installer."
           fi
+
           git config user.name "wmbox release bot"
           git config user.email "actions@users.noreply.github.com"
           git add public/firmware
