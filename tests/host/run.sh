@@ -30,7 +30,7 @@ fi
 
 # 4. Czyste źródła komponentu (te, które już istnieją) i testy
 SRCS=()
-for f in config json_writer detect reading_filter history history_keeper legacy_import history_views meter_engine views routes ha_fields integrations_config ha_discovery ha_history meter_catalogs blynk_config blynk_batch ha_publisher blynk_publisher ha_views blynk_views mqtt_queue mqtt_resync updates; do
+for f in config json_writer detect reading_filter history history_keeper legacy_import history_views meter_engine views routes ha_fields integrations_config ha_discovery ha_history meter_catalogs blynk_config blynk_batch ha_publisher blynk_publisher ha_views blynk_views mqtt_queue mqtt_resync updates ntfy_config ntfy_texts ntfy_alerts ntfy_request ntfy_notifier ntfy_views; do
   if [ -f "$W/components/wmbox/$f.cpp" ]; then
     SRCS+=("$W/components/wmbox/$f.cpp")
   fi

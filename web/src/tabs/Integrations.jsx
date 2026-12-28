@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { ChevronRight, Cloud, House, Save, Unplug, X } from 'lucide-preact';
+import { Bell, ChevronRight, Cloud, House, Save, Unplug, X } from 'lucide-preact';
 import { getJson, postJson } from '../api.js';
 import { usePoll } from '../usePoll.js';
 import {
@@ -16,6 +16,8 @@ import { mediaInfo } from '../format.js';
 import { t } from '../i18n.js';
 import { BlynkSection } from './Blynk.jsx';
 import { blynkStatusText } from '../blynk.js';
+import { NtfyView } from './Ntfy.jsx';
+import { ntfyStatusText } from '../ntfy.js';
 
 export function HaSettings({ ha, onSaved }) {
   const [edits, setEdits] = useState({});  // tylko pola zmienione przez użytkownika od ostatniego zapisu
@@ -383,6 +385,15 @@ const INTEGRATIONS = [
     statusText: blynkStatusText,
     View: BlynkView,
     props: (data, reload) => ({ blynk: data, reload }),
+  },
+  {
+    id: 'ntfy',
+    Icon: Bell,
+    get title() { return t('ntfy.title'); },
+    data: (d) => d.ntfy,
+    statusText: ntfyStatusText,
+    View: NtfyView,
+    props: (data, reload) => ({ ntfy: data, reload }),
   },
 ];
 

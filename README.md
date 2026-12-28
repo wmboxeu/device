@@ -9,6 +9,7 @@ A **wM-Bus** receiver (water, heat, electricity and gas meters) built on the **M
 - Receives wM-Bus telegrams through the SX1262 and decodes them with the [wmbusmeters](https://github.com/wmbusmeters/wmbusmeters) drivers (`drivers: all`).
 - Web panel at `http://wmbox.local` (Preact, a single file embedded in the firmware, 29 languages): meter list, discovery of nearby meters, history with charts and CSV export, Wi-Fi and system settings.
 - Integrations: **Home Assistant** (MQTT discovery), **Blynk**, native ESPHome API.
+- Push notifications through **[ntfy](https://ntfy.sh)** (ntfy.sh or your own server) with configurable rules: no telegrams for N hours, high consumption (last hour, today, this month), continuous consumption without a one-hour break (leak), alarms reported by the meter, any numeric field out of range (e.g. battery voltage), a daily summary, new firmware and device restarts (e.g. after a power cut). Quiet hours, a test message, notification texts in the panel language.
 - 64x48 OLED display with a card for each meter and a status page.
 - Indication: RGB LED (colour depends on meter type) and an optional buzzer.
 - Firmware updates over the web (OTA via `web_server`, only with a panel password set), plus a check against wmbox.eu with an **Update** button and an optional automatic update (panel, System tab).
@@ -34,7 +35,7 @@ Module documentation: <https://docs.m5stack.com/en/unit/Unit_C6L>
 | Path | Contents |
 |---|---|
 | [wmbox.yaml](wmbox.yaml) | ESPHome configuration (pins, radio, OLED, LED, button) |
-| [components/wmbox/](components/wmbox) | C++ component: meter engine, web API, history, MQTT/HA, Blynk |
+| [components/wmbox/](components/wmbox) | C++ component: meter engine, web API, history, MQTT/HA, Blynk, ntfy |
 | [components/wmbus_common/](components/wmbus_common), [components/wmbus_radio/](components/wmbus_radio) | local copy of [SzczepanLeon/esphome-components](https://github.com/SzczepanLeon/esphome-components); details and local changes in [components/wmbus-zrodlo.md](components/wmbus-zrodlo.md) |
 | [web/](web) | web panel sources (Preact + Vite) and translations (`web/src/locales`) |
 
@@ -95,7 +96,7 @@ The workflow runs the host tests, compiles with the tag as the firmware version,
 
 ## HTTP API
 
-The panel uses the `/api/*` endpoints, including `status`, `meters`, `nearby`, `drivers`, `wifi`, `history`, `history.csv`, `integrations` and `system/*` (passwords, buzzer, restart, factory reset). The panel password (digest auth, user `admin`) is set in the panel; with no password set, no login is required.
+The panel uses the `/api/*` endpoints, including `status`, `meters`, `nearby`, `drivers`, `wifi`, `history`, `history.csv`, `integrations` (including `integrations/ntfy`, `integrations/ntfy/rules` and `integrations/ntfy/test`) and `system/*` (passwords, buzzer, restart, factory reset). The panel password (digest auth, user `admin`) is set in the panel; with no password set, no login is required.
 
 ## License
 

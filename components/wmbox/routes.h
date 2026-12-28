@@ -39,6 +39,9 @@ enum class Action {
   BLYNK_SAVE,         // POST /api/integrations/blynk
   BLYNK_FIELDS,       // GET /api/integrations/blynk/fields?id=
   BLYNK_FIELDS_SAVE,  // POST /api/integrations/blynk/fields?id=
+  NTFY_SAVE,        // POST /api/integrations/ntfy
+  NTFY_RULES_SAVE,  // POST /api/integrations/ntfy/rules
+  NTFY_TEST,        // POST /api/integrations/ntfy/test
   NOT_FOUND,           // nieznany adres /api/...
   METHOD_NOT_ALLOWED,  // znany adres, zła metoda
 };

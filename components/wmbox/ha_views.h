@@ -11,8 +11,9 @@
 
 namespace esphome::wmbox {
 
-// blynk niepusty (JSON z blynk_json) → dopisany jako "blynk" po "ha"
-std::string integrations_json(const HaConfig &c, const HaLinkStatus &s, uint32_t now_ms, const std::string &blynk = "");
+// blynk i ntfy niepuste (JSON z blynk_json, ntfy_json) → dopisane jako "blynk" i "ntfy" po "ha"
+std::string integrations_json(const HaConfig &c, const HaLinkStatus &s, uint32_t now_ms, const std::string &blynk = "",
+                              const std::string &ntfy = "");
 std::string ha_fields_json(const std::string &id, const std::string &name, const std::vector<FieldView> &fields);
 
 }  // namespace esphome::wmbox

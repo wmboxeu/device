@@ -4,7 +4,8 @@
 
 namespace esphome::wmbox {
 
-std::string integrations_json(const HaConfig &c, const HaLinkStatus &s, uint32_t now_ms, const std::string &blynk) {
+std::string integrations_json(const HaConfig &c, const HaLinkStatus &s, uint32_t now_ms, const std::string &blynk,
+                              const std::string &ntfy) {
   JsonWriter w;
   w.begin_object().key("ha").begin_object();
   w.key("enabled").bool_value(c.enabled);
@@ -20,6 +21,8 @@ std::string integrations_json(const HaConfig &c, const HaLinkStatus &s, uint32_t
   w.end_object();
   if (!blynk.empty())
     w.key("blynk").raw_value(blynk);
+  if (!ntfy.empty())
+    w.key("ntfy").raw_value(ntfy);
   w.end_object();
   return w.str();
 }

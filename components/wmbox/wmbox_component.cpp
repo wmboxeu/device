@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include <esp_heap_caps.h>
+#include <esp_system.h>
 
 #include "esphome/core/application.h"
 #include "esphome/core/defines.h"
@@ -21,6 +22,7 @@
 #include "history_views.h"
 #include "json_writer.h"
 #include "legacy_import.h"
+#include "ntfy_views.h"
 #include "web_api.h"
 
 #ifndef USE_WEBSERVER_AUTH
@@ -39,6 +41,30 @@ static const size_t MAX_NEARBY = 32;
 // Zapas pamięci, poniżej którego nie powstaje nowy obiekt licznika (licznik wmbusmeters: kilka-kilkanaście kB).
 // Zostaje na Wi-Fi, serwer www, JSON-y i API; do sprawdzenia pomiarem na urządzeniu (Task 9).
 static const size_t MEMORY_RESERVE = 48 * 1024;
+// ntfy przez HTTPS: nowa sesja TLS (jak Blynk) i stos zadania wysyłki; bez tego zapasu wiadomość czeka
+static const size_t NTFY_TLS_FREE = 40960 + 8192, NTFY_TLS_BLOCK = 18432;
+
+namespace {
+
+BootReason boot_reason() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON:
+      return BootReason::POWER;
+    case ESP_RST_BROWNOUT:
+      return BootReason::BROWNOUT;
+    case ESP_RST_PANIC:
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:
+      return BootReason::CRASH;
+    case ESP_RST_SW:
+      return BootReason::RESTART;
+    default:
+      return BootReason::OTHER;
+  }
+}
+
+}  // namespace
 
 uint32_t WmboxComponent::now_s_() { return millis() / 1000; }
 
@@ -120,6 +146,11 @@ void WmboxComponent::setup() {
   this->blynk_.set_meters(this->meter_infos_());
   this->blynk_link_.setup();
 
+  // Powiadomienia ntfy: ustawienia, reguły i teksty; wysyłka (także o tym starcie) po połączeniu Wi-Fi
+  this->ntfy_.restore();
+  this->ntfy_.set_meters(this->ntfy_meters_(), millis());
+  this->ntfy_.on_boot(boot_reason(), millis());
+
   if (this->radio_ != nullptr)
     this->radio_->add_frame_handler([this](wmbus_radio::Frame *frame) { this->on_frame_(frame); });
 
@@ -156,6 +187,12 @@ void WmboxComponent::dump_config() {
                   static_cast<unsigned>(this->blynk_cfg_.interval_s));
   } else {
     ESP_LOGCONFIG(TAG, "  Blynk: wylaczone");
+  }
+  if (this->ntfy_.config().enabled) {
+    ESP_LOGCONFIG(TAG, "  ntfy: %s, temat %s, reguly %u", this->ntfy_.config().server.c_str(),
+                  this->ntfy_.config().topic.c_str(), static_cast<unsigned>(this->ntfy_.rules().size()));
+  } else {
+    ESP_LOGCONFIG(TAG, "  ntfy: wylaczone");
   }
 }
 
@@ -201,6 +238,7 @@ void WmboxComponent::loop() {
   }
   this->ha_loop_(now);
   this->blynk_loop_(now);
+  this->ntfy_loop_(now);
   this->update_loop_(now);
 }
 
@@ -246,6 +284,7 @@ void WmboxComponent::on_frame_(wmbus_radio::Frame *frame) {
     if ((acc[0] || acc[1] || acc[2]) && this->keeper_.time_known() && this->wants_history_(info.id))
       this->ha_history_push_(info.id);
   }
+  this->ntfy_telegram_(*m);
   const std::string media = m->media;
   this->refresh_meters_cache_();
   this->telegram_callbacks_.call(media);
@@ -405,6 +444,7 @@ std::string WmboxComponent::add_meter(const MeterConfig &cfg) {
     const auto infos = this->meter_infos_();
     this->ha_.set_meters(infos);
     this->blynk_.set_meters(infos);
+    this->ntfy_.set_meters(this->ntfy_meters_(), millis());
   }
   return err;
 }
@@ -417,10 +457,12 @@ std::string WmboxComponent::remove_meter(const std::string &id) {
     this->keeper_.remove_meter(norm);
     this->ha_.remove_meter(norm);  // encje znikają z HA (albo po połączeniu)
     this->blynk_.remove_meter(norm);
+    this->ntfy_.remove_meter(norm);  // reguły tego licznika
     this->ha_hist_.erase(norm);
     const auto infos = this->meter_infos_();
     this->ha_.set_meters(infos);
     this->blynk_.set_meters(infos);
+    this->ntfy_.set_meters(this->ntfy_meters_(), millis());
   }
   return err;
 }
@@ -435,12 +477,14 @@ std::string WmboxComponent::update_meter(const std::string &id, const MeterConfi
     this->keeper_.rename_meter(old_id, new_id);  // wymiana licznika: historia idzie pod nowe ID
     this->ha_.rename_meter(old_id, new_id);      // wybór pól i ID encji też; resetuje katalog, więc przed Blynkiem
     this->blynk_.rename_meter(old_id, new_id);   // wybór pól z nazwami strumieni
+    this->ntfy_.rename_meter(old_id, new_id);    // reguły powiadomień i ich stan
     this->ha_hist_.erase(old_id);
     this->ha_hist_.erase(new_id);
   }
   const auto infos = this->meter_infos_();  // nazwa, sterownik
   this->ha_.set_meters(infos);
   this->blynk_.set_meters(infos);
+  this->ntfy_.set_meters(this->ntfy_meters_(), millis());
   return "";
 }
 
@@ -757,6 +801,123 @@ std::string WmboxComponent::ha_save_fields(const std::string &id, const std::vec
   return err;
 }
 
+// --- ntfy ---
+
+std::vector<NtfyMeterInfo> WmboxComponent::ntfy_meters_() const {
+  std::vector<NtfyMeterInfo> out;
+  for (size_t i = 0; i < this->engine_->meter_count(); i++) {
+    const MeterState &m = this->engine_->meter(i);
+    out.push_back(NtfyMeterInfo{m.cfg.id, m.cfg.name, m.main_unit, m.media});
+  }
+  return out;
+}
+
+NtfyClock WmboxComponent::ntfy_clock_() const {
+  NtfyClock c;
+  if (this->time_ == nullptr)
+    return c;
+  const ESPTime t = this->time_->now();
+  if (!t.is_valid())
+    return c;
+  c.valid = true;
+  c.day = day_number(t.year, t.month, t.day_of_month);
+  c.month = month_number(t.year, t.month);
+  c.minute = static_cast<uint16_t>(t.hour * 60 + t.minute);
+  return c;
+}
+
+void WmboxComponent::ntfy_telegram_(const MeterState &m) {
+  NtfyTelegram t;
+  t.id = m.cfg.id;
+  if (m.status == MeterStatus::OK) {
+    t.unit = m.main_unit;
+    t.media = m.media;
+    // tylko wartość przyjęta teraz: odrzucona przez filtr nie może udawać braku zużycia
+    if (m.filter.accepted[0] && std::isfinite(m.tracked[0]))
+      t.main = m.tracked[0];
+    if (this->ntfy_.wants_fields(t.id))
+      parse_flat_json(m.fields_json, t.fields);
+    if (this->ntfy_.wants_usage(t.id) && this->keeper_.time_known()) {
+      const HaHistoryValues v = this->history_values_(t.id);
+      t.today = v[static_cast<size_t>(HistoryPeriod::TODAY)][0];
+      t.month = v[static_cast<size_t>(HistoryPeriod::THIS_MONTH)][0];
+    }
+  }
+  this->ntfy_.on_telegram(t, this->ntfy_clock_(), millis());
+}
+
+std::string WmboxComponent::panel_url_() const {
+  auto *wifi = wifi::global_wifi_component;
+  if (wifi == nullptr || !wifi->is_connected())
+    return "";
+  for (auto &addr : wifi->get_ip_addresses()) {
+    if (!addr.is_set())
+      continue;
+    char buf[network::IP_ADDRESS_BUFFER_SIZE];
+    return std::string("http://") + addr.str_to(buf) + "/";
+  }
+  return "";
+}
+
+void WmboxComponent::ntfy_loop_(uint32_t now) {
+  bool changed = false;
+  NtfyResult res;
+  if (this->ntfy_link_.poll(res)) {
+    this->ntfy_.on_result(res, now);
+    changed = true;
+  }
+  // co sekundę: reguły liczone są w minutach i godzinach, a wolny blok sterty wymaga przejścia po całej stercie
+  if (now - this->last_ntfy_tick_ms_ >= 1000) {
+    this->last_ntfy_tick_ms_ = now;
+    const size_t queued = this->ntfy_.queued();
+    const NtfyClock c = this->ntfy_clock_();
+    this->ntfy_.tick(now, c);
+    if (this->ntfy_.summary_due(c) && this->keeper_.time_known()) {
+      std::vector<NtfySummaryRow> rows;
+      for (size_t i = 0; i < this->engine_->meter_count(); i++) {
+        const std::string id = this->engine_->meter(i).cfg.id;
+        const HaHistoryValues v = this->history_values_(id);
+        rows.push_back(NtfySummaryRow{id, v[static_cast<size_t>(HistoryPeriod::YESTERDAY)][0],
+                                      v[static_cast<size_t>(HistoryPeriod::THIS_MONTH)][0]});
+      }
+      this->ntfy_.summary(c, rows, now);
+    }
+    if (this->update_ != nullptr && this->update_->state == update::UPDATE_STATE_AVAILABLE)
+      this->ntfy_.on_update(this->update_->update_info.latest_version, ESPHOME_PROJECT_VERSION, now);
+    auto *wifi = wifi::global_wifi_component;
+    if (this->ntfy_.queued() > 0 && wifi != nullptr && wifi->is_connected() && !this->ntfy_link_.busy()) {
+      this->ntfy_.set_click(this->panel_url_());
+      NtfyRequest req;
+      if (this->ntfy_.next(now, this->ntfy_.quiet_now(c), req)) {
+        const bool low = req.tls && (heap_caps_get_free_size(MALLOC_CAP_8BIT) < NTFY_TLS_FREE ||
+                                     heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < NTFY_TLS_BLOCK);
+        if (low || !this->ntfy_link_.start(req)) {
+          ESP_LOGW(TAG, "ntfy: za malo pamieci na wysylke (wolne %u B)",
+                   static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_8BIT)));
+          this->ntfy_.on_result(NtfyResult{NtfyError::MEMORY, 0}, now);
+        }
+        changed = true;
+      }
+    }
+    changed = changed || queued != this->ntfy_.queued();
+  }
+  if (changed)
+    this->refresh_integrations_cache_();
+}
+
+std::string WmboxComponent::ntfy_save_config(const NtfyConfigInput &in, const NtfyTexts *texts) {
+  return this->ntfy_.save_config(in, texts);  // stan w panelu odświeża pętla po operacji
+}
+
+std::string WmboxComponent::ntfy_save_rules(const std::vector<NtfyRule> &rules) {
+  std::vector<std::string> ids;
+  for (size_t i = 0; i < this->engine_->meter_count(); i++)
+    ids.push_back(this->engine_->meter(i).cfg.id);
+  return this->ntfy_.save_rules(rules, ids);
+}
+
+std::string WmboxComponent::ntfy_test() { return this->ntfy_.send_test(millis()); }
+
 std::string WmboxComponent::cached_integrations_json() {
   std::lock_guard<std::mutex> lock(this->cache_mutex_);
   return this->integrations_cache_;
@@ -766,7 +927,9 @@ void WmboxComponent::refresh_integrations_cache_() {
   const uint32_t now = millis();
   std::string j = integrations_json(this->ha_cfg_, this->link_.status(), now,
                                     blynk_json(this->blynk_cfg_, this->blynk_.status(), this->blynk_.parts(),
-                                               this->blynk_link_.status().dropped, now));
+                                               this->blynk_link_.status().dropped, now),
+                                    ntfy_json(this->ntfy_.config(), this->ntfy_.rules(), this->ntfy_.texts(),
+                                              this->ntfy_.status(), this->ntfy_.queued(), now));
   std::lock_guard<std::mutex> lock(this->cache_mutex_);
   this->integrations_cache_ = std::move(j);
 }
@@ -959,6 +1122,7 @@ void WmboxComponent::factory_reset() {
   this->keeper_.discard();  // inaczej on_shutdown przy restarcie zapisałby rekord otwartego dnia z powrotem
   this->ha_.discard();      // do HA nic już nie idzie
   this->blynk_.discard();   // koniec połączenia z Blynkiem i zapisów bl_sel
+  this->ntfy_.discard();    // bez wysyłki powiadomień i zapisów
   this->store_.erase_all();
   ESP_LOGW(TAG, "Konfiguracja wmbox skasowana - restart");
   this->set_timeout("wmbox_restart", 1000, []() { App.safe_reboot(); });

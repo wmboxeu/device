@@ -33,6 +33,9 @@ constexpr Fixed kFixed[] = {
     {"/api/integrations/ha/remove", Action::METHOD_NOT_ALLOWED, Action::HA_REMOVE},
     {"/api/integrations/blynk", Action::METHOD_NOT_ALLOWED, Action::BLYNK_SAVE},
     {"/api/integrations/blynk/fields", Action::BLYNK_FIELDS, Action::BLYNK_FIELDS_SAVE},
+    {"/api/integrations/ntfy", Action::METHOD_NOT_ALLOWED, Action::NTFY_SAVE},
+    {"/api/integrations/ntfy/rules", Action::METHOD_NOT_ALLOWED, Action::NTFY_RULES_SAVE},
+    {"/api/integrations/ntfy/test", Action::METHOD_NOT_ALLOWED, Action::NTFY_TEST},
 };
 
 Action pick(HttpVerb verb, Action on_get, Action on_post) {

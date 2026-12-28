@@ -93,6 +93,9 @@ std::string apply_blynk_config_input(const BlynkConfig &old, const BlynkConfigIn
   } else {
     c.server = old.server;
   }
+  // zapisany token idzie tylko na serwer, dla którego go wpisano (przekierowanie Blynka tego nie zmienia)
+  if (!in.has_token && !old.token.empty() && c.server != old.server)
+    return "Po zmianie serwera Blynka wpisz ponownie token.";
   if (in.has_interval) {
     if (in.interval_s < BL_INTERVAL_MIN || in.interval_s > BL_INTERVAL_MAX)
       return INTERVAL_MSG;

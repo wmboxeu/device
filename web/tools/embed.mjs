@@ -6,7 +6,8 @@ import { gzipSync, constants } from 'node:zlib';
 import { basename, dirname, join } from 'node:path';
 
 // panel ponad tę wielkość po kompresji to sygnał, że coś ciężkiego trafiło do paczki
-const PANEL_GZ_BUDGET = 65536;
+// (z zakładką powiadomień ntfy ok. 65 KB; serwowany prosto z flasha, bez kopii w RAM)
+const PANEL_GZ_BUDGET = 73728;
 
 const [input, output] = process.argv.slice(2);
 if (!input || !output) {

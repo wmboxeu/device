@@ -29,3 +29,45 @@ describe('fwText', () => {
     }
   });
 });
+
+describe('komunikaty ntfy z firmware', () => {
+  test('mają tłumaczenia i podstawiają kod HTTP', async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async (url) => ({ ok: true, json: async () => load(String(url).slice(6, 8)) });
+    try {
+      await setLocale('en', { persist: false });
+      expect(fwText('Podaj temat ntfy.')).toBe('Enter the ntfy topic.');
+      expect(fwText('serwer odrzucił wiadomość (400)')).toBe('the server rejected the message (400)');
+      expect(fwText('błąd serwera (503)')).toBe('server error (503)');
+      expect(fwText('Za dużo reguł (najwyżej 24).')).toBe('Too many rules (at most 24).');
+    } finally {
+      await setLocale('pl', { persist: false });
+      globalThis.fetch = real;
+    }
+  });
+});
+
+test('zmiana serwera ntfy bez hasła: komunikat ma tłumaczenie', async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => ({ ok: true, json: async () => load(String(url).slice(6, 8)) });
+  try {
+    await setLocale('de', { persist: false });
+    expect(fwText('Po zmianie serwera wpisz ponownie hasło lub token.')).toBe('Nach dem Serverwechsel gib das Passwort oder Token erneut ein.');
+  } finally {
+    await setLocale('pl', { persist: false });
+    globalThis.fetch = real;
+  }
+});
+
+test('zmiana brokera HA i serwera Blynka bez hasła: komunikaty mają tłumaczenie', async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => ({ ok: true, json: async () => load(String(url).slice(6, 8)) });
+  try {
+    await setLocale('en', { persist: false });
+    expect(fwText('Po zmianie brokera wpisz ponownie hasło.')).toBe('After changing the broker, enter the password again.');
+    expect(fwText('Po zmianie serwera Blynka wpisz ponownie token.')).toBe('After changing the Blynk server, enter the token again.');
+  } finally {
+    await setLocale('pl', { persist: false });
+    globalThis.fetch = real;
+  }
+});

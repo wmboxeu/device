@@ -3,8 +3,8 @@
 `wmbus_common` (meter drivers from wmbusmeters) and `wmbus_radio` (radio handling) are an unmodified copy
 from https://github.com/SzczepanLeon/esphome-components.
 
-- Commit: `780b27e5b693cbd5f22b8521abda8f4a84fb1012` (2026-12-20, "Merge pull request #506 from SheldonCooperPhD/reduce-frame-memory-usage").
-- Copied directories: `components/wmbus_common`, `components/wmbus_radio` (141 files, `git archive` of that commit).
+- Commit: `6af86e88a5b929255ad9cb559cb36be59ee66b7f` (2026-12-24, "Merge pull request #509 from jlkreiss/fix/c5isf-unknown-error-flags").
+- Copied directories: `components/wmbus_common`, `components/wmbus_radio` (142 files, `git archive` of that commit).
 - Local changes (record every fix made in these directories here: file, what and why, so it is not lost on update):
   - `wmbus_common/driver_wme5.cpp`: removed `addDetection(MANUFACTURER_QDS, 0x07, 0x1a)`. The same combination exists in
     `driver_qwater.cpp`; the conflict calls `error()` in a static initializer before the ESPHome logger exists,
@@ -21,7 +21,7 @@ is subject to the same license as when downloaded from GitHub: the source must b
 From Git Bash, in the project directory (replace `SHA` with the new commit):
 
 ```bash
-SHA=780b27e5b693cbd5f22b8521abda8f4a84fb1012
+SHA=6af86e88a5b929255ad9cb559cb36be59ee66b7f
 rm -rf components/wmbus_common components/wmbus_radio
 MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W)":/config --entrypoint sh ghcr.io/esphome/esphome:latest -c \
   "git clone -q https://github.com/SzczepanLeon/esphome-components.git /tmp/r && \

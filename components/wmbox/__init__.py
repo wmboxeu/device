@@ -68,6 +68,8 @@ async def to_code(config):
     # esp-mqtt linkuje transport_ssl (esp_tls) nawet bez TLS, a Blynk używa mqtts://; bez tego
     # ESPHome wycina stos TLS z builda
     request_tls()
+    # powiadomienia ntfy przez HTTP(S): klient HTTP z ESP-IDF (ESPHome wycina go, gdy nie ma http_request)
+    include_builtin_idf_component("esp_http_client")
     # Zadanie esp-mqtt wysyła jedną wiadomość z kolejki na obieg i potem czeka na dane z brokera do
     # MQTT_POLL_READ_TIMEOUT_MS (domyślnie 1000 ms). Wartości idą z QoS 0 (bez odpowiedzi brokera), więc przy
     # 1000 ms wychodziłaby najwyżej jedna na sekundę, a status "offline" przy wyłączaniu mógłby nie zdążyć.

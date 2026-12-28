@@ -11,15 +11,20 @@
     "embed": "node tools/embed.mjs dist/index.html ../components/wmbox/web_assets.h"
   },
   "dependencies": {
-    "lucide-preact": "^1.94.0",
+    "lucide-preact": "^1.96.0",
     "preact": "^11.3.0",
     "uplot": "1.6.32"
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.6",
     "preact-render-to-string": "^6.8.4",
-    "vite": "^8.4.4",
+    "vite": "^8.4.6",
     "vite-plugin-singlefile": "^2.3.4",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "vite-prerender-plugin": {
+      "node-html-parser": "^9.0.24"
+    }
   }
 }

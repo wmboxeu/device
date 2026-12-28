@@ -277,3 +277,35 @@ TEST(link_error_texts_new) {
   CHECK_EQ(std::string(link_error_text(LinkError::TLS)), "błąd połączenia szyfrowanego");
   CHECK_EQ(std::string(link_error_text(LinkError::REJECTED)), "broker odrzucił połączenie");
 }
+
+TEST(ha_broker_change_needs_password_again) {
+  HaConfig old;
+  old.enabled = true;
+  old.host = "ha.local";
+  old.port = 1883;
+  old.password = "tajne";
+  HaConfig out;
+  HaConfigInput in;
+  in.enabled = true;
+  in.host = " HA.local ";  // ten sam broker (spacje, wielkość liter): hasło zostaje
+  in.port = 1883;
+  CHECK_EQ(apply_ha_config_input(old, in, out), "");
+  CHECK_EQ(out.password, "tajne");
+  in.host = "obcy.example.com";  // zapisane hasło nie może trafić do innego brokera
+  CHECK_EQ(apply_ha_config_input(old, in, out), "Po zmianie brokera wpisz ponownie hasło.");
+  in.host = "ha.local";
+  in.port = 1884;  // inny port to też inny broker
+  CHECK_EQ(apply_ha_config_input(old, in, out), "Po zmianie brokera wpisz ponownie hasło.");
+  in.has_password = true;
+  in.password = "nowe";
+  CHECK_EQ(apply_ha_config_input(old, in, out), "");
+  CHECK_EQ(out.password, "nowe");
+  in.password = "";  // albo usunięcie hasła
+  CHECK_EQ(apply_ha_config_input(old, in, out), "");
+  CHECK_EQ(out.password, "");
+  HaConfig none = old;
+  none.password = "";
+  HaConfigInput plain;
+  plain.host = "obcy.example.com";  // bez zapisanego hasła zmiana brokera bez przeszkód
+  CHECK_EQ(apply_ha_config_input(none, plain, out), "");
+}

@@ -1,5 +1,6 @@
 #include "web_api.h"
 
+#include <cmath>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -147,6 +148,106 @@ FieldsParse stream_choices_from(JsonObject root, std::vector<StreamChoice> &out)
     if (!has_str(o, "field") || !has_str(o, "stream"))
       return FieldsParse::BAD;
     out.push_back(StreamChoice{str_field(o, "field"), str_field(o, "stream")});
+  }
+  return FieldsParse::OK;
+}
+
+// {"enabled":bool,"server":str,"topic":str,"user":str,"password"?:str,"quiet":bool,"quiet_from":int,
+//  "quiet_to":int,"lang"?:str,"decimal"?:str,"texts"?:{klucz:tekst}}; teksty powiadomień w języku panelu
+bool ntfy_input_from(JsonObject root, NtfyConfigInput &in, bool &has_texts, std::string &lang, std::string &decimal,
+                     TextParams &texts) {
+  if (!root["enabled"].is<bool>() || !has_str(root, "server") || !has_str(root, "topic") || !has_str(root, "user") ||
+      !root["quiet"].is<bool>() || !root["quiet_from"].is<int32_t>() || !root["quiet_to"].is<int32_t>())
+    return false;
+  in.enabled = root["enabled"].as<bool>();
+  in.server = str_field(root, "server");
+  in.topic = str_field(root, "topic");
+  in.user = str_field(root, "user");
+  in.quiet = root["quiet"].as<bool>();
+  in.quiet_from = root["quiet_from"].as<int32_t>();
+  in.quiet_to = root["quiet_to"].as<int32_t>();
+  bool bad = false;
+  in.has_password = optional_str(root, "password", in.password, bad);
+  JsonVariant tv = root["texts"];
+  has_texts = !tv.isNull();
+  if (has_texts) {
+    if (!tv.is<JsonObject>() || !has_str(root, "lang") || !has_str(root, "decimal"))
+      return false;
+    lang = str_field(root, "lang");
+    decimal = str_field(root, "decimal");
+    for (JsonPair kv : tv.as<JsonObject>()) {
+      if (!kv.value().is<const char *>())
+        return false;
+      texts.emplace_back(kv.key().c_str(), kv.value().as<const char *>());
+    }
+  }
+  return !bad;
+}
+
+// Liczba albo null (= bez granicy); inny typ → false.
+bool optional_num(JsonObject obj, const char *key, double &out) {
+  JsonVariant v = obj[key];
+  if (v.isNull()) {
+    out = NAN;
+    return true;
+  }
+  if (!v.is<double>())
+    return false;
+  out = v.as<double>();
+  return true;
+}
+
+// {"uid"?:int,"kind":str,"enabled":bool,"meter"?:str,"field"?:str,"label"?:str,"period"?:str,"low"?:num|null,
+//  "high"?:num|null,"hours"?:int,"priority":int,"recovery"?:bool}
+bool ntfy_rule_from(JsonObject o, NtfyRule &r) {
+  if (!has_str(o, "kind") || !parse_rule_kind(str_field(o, "kind"), r.kind) || !o["enabled"].is<bool>() ||
+      !o["priority"].is<int32_t>())
+    return false;
+  r.enabled = o["enabled"].as<bool>();
+  const int32_t prio = o["priority"].as<int32_t>();
+  r.priority = static_cast<uint8_t>(prio >= 0 && prio <= 255 ? prio : 0);  // poza zakresem: komunikat z walidacji
+  JsonVariant uid = o["uid"];
+  if (!uid.isNull()) {
+    if (!uid.is<int32_t>() || uid.as<int32_t>() < 0 || uid.as<int32_t>() > 255)
+      return false;
+    r.uid = static_cast<uint8_t>(uid.as<int32_t>());
+  }
+  bool bad = false;
+  optional_str(o, "meter", r.meter, bad);
+  optional_str(o, "field", r.field, bad);
+  optional_str(o, "label", r.label, bad);
+  std::string period;
+  if (optional_str(o, "period", period, bad) && !parse_usage_period(period, r.period))
+    return false;
+  if (!optional_num(o, "low", r.low) || !optional_num(o, "high", r.high))
+    return false;
+  JsonVariant hours = o["hours"];
+  if (!hours.isNull()) {
+    if (!hours.is<int32_t>() || hours.as<int32_t>() < 0 || hours.as<int32_t>() > 65535)
+      return false;
+    r.hours = static_cast<uint16_t>(hours.as<int32_t>());
+  }
+  JsonVariant rec = o["recovery"];
+  if (!rec.isNull()) {
+    if (!rec.is<bool>())
+      return false;
+    r.recovery = rec.as<bool>();
+  }
+  return !bad;
+}
+
+// {"rules":[...]}
+FieldsParse ntfy_rules_from(JsonObject root, std::vector<NtfyRule> &out) {
+  if (!root["rules"].is<JsonArray>())
+    return FieldsParse::BAD;
+  JsonArray arr = root["rules"].as<JsonArray>();
+  if (arr.size() > NTFY_MAX_RULES)
+    return FieldsParse::TOO_MANY;
+  for (JsonVariant v : arr) {
+    NtfyRule r;
+    if (!v.is<JsonObject>() || !ntfy_rule_from(v.as<JsonObject>(), r))
+      return FieldsParse::BAD;
+    out.push_back(std::move(r));
   }
   return FieldsParse::OK;
 }
@@ -516,6 +617,48 @@ void WebApi::handleRequest(AsyncWebServerRequest *request) {
       }
       return;
     }
+
+    case Action::NTFY_SAVE: {
+      NtfyConfigInput in;
+      bool ok = false, has_texts = false;
+      std::string lang, decimal;
+      TextParams items;
+      if (!with_object(body, [&](JsonObject root) { ok = ntfy_input_from(root, in, has_texts, lang, decimal, items); }) ||
+          !ok) {
+        this->send_error_(request, 400, BAD_DATA);
+        return;
+      }
+      NtfyTexts texts;
+      if (has_texts) {
+        const std::string err = apply_ntfy_texts(lang, decimal, items, texts);
+        if (!err.empty()) {
+          this->send_error_(request, 400, err);
+          return;
+        }
+      }
+      this->send_result_(
+          request, p->run_in_loop([p, in, has_texts, texts]() { return p->ntfy_save_config(in, has_texts ? &texts : nullptr); }),
+          OK_JSON);
+      return;
+    }
+    case Action::NTFY_RULES_SAVE: {
+      std::vector<NtfyRule> rules;
+      FieldsParse parsed = FieldsParse::BAD;
+      if (!with_object(body, [&](JsonObject root) { parsed = ntfy_rules_from(root, rules); }) ||
+          parsed == FieldsParse::BAD) {
+        this->send_error_(request, 400, BAD_DATA);
+        return;
+      }
+      if (parsed == FieldsParse::TOO_MANY) {
+        this->send_error_(request, 400, "Za dużo reguł (najwyżej 24).");
+        return;
+      }
+      this->send_result_(request, p->run_in_loop([p, rules]() { return p->ntfy_save_rules(rules); }), OK_JSON);
+      return;
+    }
+    case Action::NTFY_TEST:
+      this->send_result_(request, p->run_in_loop([p]() { return p->ntfy_test(); }), OK_JSON);
+      return;
 
     case Action::METHOD_NOT_ALLOWED:
       this->send_error_(request, 405, "Niedozwolona metoda.");

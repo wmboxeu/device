@@ -159,3 +159,31 @@ TEST(blynk_transition_cases) {
   CHECK(!t.stop_old);
   CHECK(!t.start_new);
 }
+
+TEST(blynk_server_change_needs_token_again) {
+  BlynkConfig old;
+  old.enabled = true;
+  old.token = std::string(32, 'a');
+  BlynkConfig out;
+  BlynkConfigInput in;
+  in.enabled = true;
+  in.has_server = true;
+  in.server = " Blynk.Cloud ";  // ten sam serwer po normalizacji: token zostaje
+  CHECK_EQ(apply_blynk_config_input(old, in, out), "");
+  CHECK_EQ(out.token, std::string(32, 'a'));
+  in.server = "";  // puste = domyślny blynk.cloud, czyli bez zmiany
+  CHECK_EQ(apply_blynk_config_input(old, in, out), "");
+  in.server = "obcy.example.com";  // zapisany token nie może trafić na inny serwer
+  CHECK_EQ(apply_blynk_config_input(old, in, out), "Po zmianie serwera Blynka wpisz ponownie token.");
+  in.server = "fra1.blynk.cloud";  // także na inny serwer Blynka (wpis z panelu, nie przekierowanie)
+  CHECK_EQ(apply_blynk_config_input(old, in, out), "Po zmianie serwera Blynka wpisz ponownie token.");
+  in.has_token = true;
+  in.token = std::string(32, 'b');
+  CHECK_EQ(apply_blynk_config_input(old, in, out), "");
+  CHECK_EQ(out.token, std::string(32, 'b'));
+  BlynkConfig none;
+  BlynkConfigInput plain;
+  plain.has_server = true;
+  plain.server = "obcy.example.com";  // bez zapisanego tokenu zmiana serwera bez przeszkód
+  CHECK_EQ(apply_blynk_config_input(none, plain, out), "");
+}

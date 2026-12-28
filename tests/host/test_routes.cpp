@@ -133,3 +133,12 @@ TEST(blynk_routes) {
   CHECK(route_request(HttpVerb::POST, "/api/integrations/blynk/fields").action == Action::BLYNK_FIELDS_SAVE);
   CHECK(route_request(HttpVerb::GET, "/api/integrations/blynk/remove").action == Action::NOT_FOUND);
 }
+
+TEST(ntfy_routes) {
+  CHECK(route_request(HttpVerb::POST, "/api/integrations/ntfy").action == Action::NTFY_SAVE);
+  CHECK(route_request(HttpVerb::GET, "/api/integrations/ntfy").action == Action::METHOD_NOT_ALLOWED);
+  CHECK(route_request(HttpVerb::POST, "/api/integrations/ntfy/rules").action == Action::NTFY_RULES_SAVE);
+  CHECK(route_request(HttpVerb::GET, "/api/integrations/ntfy/rules").action == Action::METHOD_NOT_ALLOWED);
+  CHECK(route_request(HttpVerb::POST, "/api/integrations/ntfy/test").action == Action::NTFY_TEST);
+  CHECK(route_request(HttpVerb::GET, "/api/integrations/ntfy/test").action == Action::METHOD_NOT_ALLOWED);
+}

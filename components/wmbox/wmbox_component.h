@@ -30,6 +30,8 @@
 #include "integrations_config.h"
 #include "meter_engine.h"
 #include "mqtt_link.h"
+#include "ntfy_link.h"
+#include "ntfy_notifier.h"
 #include "nvs_store.h"
 #include "updates.h"
 #include "views.h"
@@ -80,6 +82,10 @@ class WmboxComponent : public Component {
   std::string blynk_save_config(const BlynkConfigInput &in);
   std::string blynk_fields_export(const std::string &id, std::string &out);  // "" albo NO_SUCH_METER
   std::string blynk_save_fields(const std::string &id, const std::vector<StreamChoice> &choices);
+  // Powiadomienia ntfy (HTTP); texts: teksty w języku panelu albo nullptr = bez zmian
+  std::string ntfy_save_config(const NtfyConfigInput &in, const NtfyTexts *texts);
+  std::string ntfy_save_rules(const std::vector<NtfyRule> &rules);
+  std::string ntfy_test();
   std::string set_panel_password(const std::string &pw);
   std::string set_ap_password(const std::string &pw);  // działa po restarcie
   std::string set_buzzer(bool on);
@@ -132,6 +138,11 @@ class WmboxComponent : public Component {
   void ha_history_push_all_();
   MqttSettings blynk_settings_() const;
   void blynk_loop_(uint32_t now);
+  NtfyClock ntfy_clock_() const;
+  std::vector<NtfyMeterInfo> ntfy_meters_() const;
+  void ntfy_telegram_(const MeterState &m);
+  void ntfy_loop_(uint32_t now);
+  std::string panel_url_() const;  // "http://<IP>/" albo "" bez Wi-Fi
   void refresh_integrations_cache_();
 
   wmbus_radio::Radio *radio_{nullptr};
@@ -157,6 +168,9 @@ class WmboxComponent : public Component {
   LinkState last_blynk_state_{LinkState::OFF};
   LinkError last_blynk_error_{LinkError::NONE};
   BlynkProblem last_blynk_problem_{BlynkProblem::NONE};
+  NtfyNotifier ntfy_{store_};  // po store_
+  NtfyLink ntfy_link_;
+  uint32_t last_ntfy_tick_ms_{0};
   time::RealTimeClock *time_{nullptr};
   update::UpdateEntity *update_{nullptr};
   bool install_pending_{false};      // panel albo aktualizacja automatyczna zleciły instalację

@@ -9,6 +9,7 @@ Odbiornik **wM-Bus** (liczniki wody, ciepła, prądu, gazu) na module **M5Stack 
 - Odbiór telegramów wM-Bus przez SX1262 i dekodowanie sterownikami z [wmbusmeters](https://github.com/wmbusmeters/wmbusmeters) (`drivers: all`).
 - Panel WWW pod adresem `http://wmbox.local` (Preact, jeden plik osadzony w firmware, 29 wersji językowych): lista liczników, wykrywanie liczników w pobliżu, historia z wykresami i eksportem CSV, ustawienia Wi-Fi i systemu.
 - Integracje: **Home Assistant** (MQTT discovery), **Blynk**, natywne API ESPHome.
+- Powiadomienia push przez **[ntfy](https://ntfy.sh)** (ntfy.sh albo własny serwer) z konfigurowalnymi regułami: brak telegramów przez N godzin, duże zużycie (ostatnia godzina, dziś, ten miesiąc), zużycie bez godzinnej przerwy (wyciek), alarmy zgłaszane przez licznik, dowolne pole liczbowe poza zakresem (np. napięcie baterii), codzienne podsumowanie, nowy firmware i ponowne uruchomienie (np. po zaniku prądu). Cisza nocna, wiadomość testowa, treść powiadomień w języku panelu.
 - Wyświetlacz OLED 64x48 z kartą każdego licznika i stroną statusu.
 - Sygnalizacja: LED RGB (kolor zależny od rodzaju licznika) i opcjonalny buzzer.
 - Aktualizacja firmware przez WWW (OTA `web_server`, tylko przy ustawionym haśle panelu) oraz sprawdzanie najnowszej wersji na wmbox.eu z przyciskiem **Aktualizuj** i opcjonalną aktualizacją automatyczną (panel, zakładka System).
@@ -34,7 +35,7 @@ Dokumentacja modułu: <https://docs.m5stack.com/en/unit/Unit_C6L>
 | Ścieżka | Zawartość |
 |---|---|
 | [wmbox.yaml](wmbox.yaml) | konfiguracja ESPHome (piny, radio, OLED, LED, przycisk) |
-| [components/wmbox/](components/wmbox) | komponent C++: silnik liczników, API WWW, historia, MQTT/HA, Blynk |
+| [components/wmbox/](components/wmbox) | komponent C++: silnik liczników, API WWW, historia, MQTT/HA, Blynk, ntfy |
 | [components/wmbus_common/](components/wmbus_common), [components/wmbus_radio/](components/wmbus_radio) | lokalna kopia [SzczepanLeon/esphome-components](https://github.com/SzczepanLeon/esphome-components); szczegóły i lista zmian lokalnych w [components/wmbus-zrodlo.md](components/wmbus-zrodlo.md) |
 | [web/](web) | źródła panelu WWW (Preact + Vite) i tłumaczenia (`web/src/locales`) |
 
@@ -95,7 +96,7 @@ Workflow uruchamia testy, kompiluje firmware z numerem z tagu, dołącza pliki `
 
 ## API HTTP
 
-Panel korzysta z endpointów `/api/*`, m.in.: `status`, `meters`, `nearby`, `drivers`, `wifi`, `history`, `history.csv`, `integrations` oraz `system/*` (hasła, buzzer, restart, reset do ustawień fabrycznych). Hasło panelu (digest, użytkownik `admin`) ustawia się w panelu; brak hasła oznacza brak logowania.
+Panel korzysta z endpointów `/api/*`, m.in.: `status`, `meters`, `nearby`, `drivers`, `wifi`, `history`, `history.csv`, `integrations` (w tym `integrations/ntfy`, `integrations/ntfy/rules` i `integrations/ntfy/test`) oraz `system/*` (hasła, buzzer, restart, reset do ustawień fabrycznych). Hasło panelu (digest, użytkownik `admin`) ustawia się w panelu; brak hasła oznacza brak logowania.
 
 ## Licencja
 

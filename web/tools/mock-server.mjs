@@ -183,7 +183,103 @@ function integrationsJson() {
       status, error, status_age_s: Math.floor((Date.now() - ha.since) / 1000), dropped: 0,
     },
     blynk: blynkJson(),
+    ntfy: ntfyJson(),
   };
+}
+
+// --- ntfy: ustawienia i reguły w pamięci (hasło nigdy w odpowiedzi), komunikaty jak w ntfy_config.cpp ---
+const NT_DEFAULT_SERVER = 'https://ntfy.sh';
+const NT_OK = [200, { ok: true }];
+const ntfy = {
+  enabled: false, server: NT_DEFAULT_SERVER, topic: '', user: '', password: '', quiet: false, quiet_from: 1320, quiet_to: 420,
+  lang: 'pl', sent: 0, sentAt: null, queued: 0, rules: [],
+};
+const NT_KINDS = ['silent', 'usage', 'flow', 'alarm', 'value', 'summary', 'update', 'boot'];
+
+function ntfyJson() {
+  const status = !ntfy.enabled ? 'off' : ntfy.topic === 'zly' ? 'error' : ntfy.queued > 0 ? 'connecting' : 'connected';
+  return {
+    enabled: ntfy.enabled, server: ntfy.server, topic: ntfy.topic, user: ntfy.user, password_set: ntfy.password !== '',
+    quiet: ntfy.quiet, quiet_from: ntfy.quiet_from, quiet_to: ntfy.quiet_to, lang: ntfy.lang, status,
+    error: status === 'error' ? 'złe hasło lub brak uprawnień' : '',
+    last_sent_age_s: ntfy.sentAt === null ? null : Math.floor((Date.now() - ntfy.sentAt) / 1000),
+    sent: ntfy.sent, queued: ntfy.queued, dropped: 0, max_rules: 24, rules: ntfy.rules,
+  };
+}
+
+function ntfySave(b) {
+  if (typeof b.enabled !== 'boolean' || typeof b.server !== 'string' || typeof b.topic !== 'string' || typeof b.user !== 'string' ||
+      typeof b.quiet !== 'boolean' || !Number.isInteger(b.quiet_from) || !Number.isInteger(b.quiet_to)) {
+    return [400, { error: 'Niepoprawne dane.' }];
+  }
+  const server = b.server.trim().replace(/\/+$/, '') || NT_DEFAULT_SERVER;
+  if (!/^https?:\/\/[a-z0-9.-]+(:\d{1,5})?(\/[A-Za-z0-9._~/-]*)?$/i.test(server)) {
+    return [400, { error: 'Adres serwera ntfy: http:// albo https://, nazwa serwera, opcjonalnie port i ścieżka.' }];
+  }
+  const topic = b.topic.trim();
+  if (b.enabled && !topic) return [400, { error: 'Podaj temat ntfy.' }];
+  if (topic && !/^[A-Za-z0-9_-]{1,64}$/.test(topic)) return [400, { error: 'Temat ntfy: litery, cyfry, - i _, najwyżej 64 znaki.' }];
+  if (b.quiet_from < 0 || b.quiet_from > 1439 || b.quiet_to < 0 || b.quiet_to > 1439) {
+    return [400, { error: 'Godziny ciszy nocnej: od 00:00 do 23:59.' }];
+  }
+  if (b.quiet && b.quiet_from === b.quiet_to) return [400, { error: 'Początek i koniec ciszy nocnej muszą się różnić.' }];
+  if (typeof b.password !== 'string' && ntfy.password && server !== ntfy.server) {
+    return [400, { error: 'Po zmianie serwera wpisz ponownie hasło lub token.' }];
+  }
+  Object.assign(ntfy, {
+    enabled: b.enabled, server, topic, user: b.user.trim(), quiet: b.quiet, quiet_from: b.quiet_from, quiet_to: b.quiet_to,
+    password: typeof b.password === 'string' ? b.password : ntfy.password,
+  });
+  if (typeof b.lang === 'string') ntfy.lang = b.lang;
+  return NT_OK;
+}
+
+function ntfyRulesSave(b) {
+  if (!Array.isArray(b.rules)) return [400, { error: 'Niepoprawne dane.' }];
+  if (b.rules.length > 24) return [400, { error: 'Za dużo reguł (najwyżej 24).' }];
+  const used = new Set();
+  const out = [];
+  for (const r of b.rules) {
+    if (!r || !NT_KINDS.includes(r.kind) || typeof r.enabled !== 'boolean') return [400, { error: 'Niepoprawne dane.' }];
+    if (!(r.priority >= 1 && r.priority <= 5)) return [400, { error: 'Priorytet musi być od 1 do 5.' }];
+    const needMeter = ['usage', 'flow', 'value'].includes(r.kind);
+    if (needMeter && !r.meter) return [400, { error: 'Wybierz licznik.' }];
+    if (r.meter && !meters.some((m) => m.id === r.meter)) return [400, { error: NO_SUCH_METER }];
+    if (r.kind === 'silent' && !(r.hours >= 1 && r.hours <= 168)) return [400, { error: 'Czas bez telegramów: od 1 do 168 godzin.' }];
+    if (r.kind === 'flow' && !(r.hours >= 2 && r.hours <= 72)) return [400, { error: 'Czas ciągłego zużycia: od 2 do 72 godzin.' }];
+    if (r.kind === 'usage' && !(r.high > 0)) return [400, { error: 'Podaj próg zużycia większy od zera.' }];
+    if (r.kind === 'value') {
+      if (!r.field) return [400, { error: 'Wybierz pole.' }];
+      if (r.low === null && r.high === null) return [400, { error: 'Podaj dolną albo górną granicę.' }];
+      if (r.low !== null && r.high !== null && !(r.low < r.high)) return [400, { error: 'Dolna granica musi być mniejsza od górnej.' }];
+    }
+    if (r.kind === 'summary' && !(r.hours >= 0 && r.hours <= 23)) return [400, { error: 'Godzina podsumowania: od 0 do 23.' }];
+    out.push({ ...r, meter: ['update', 'boot'].includes(r.kind) ? '' : r.meter });
+  }
+  for (const r of out) {
+    if (r.uid && !used.has(r.uid)) used.add(r.uid);
+    else r.uid = 0;
+  }
+  let next = 1;
+  for (const r of out) {
+    if (r.uid) continue;
+    while (used.has(next)) next++;
+    r.uid = next;
+    used.add(next);
+  }
+  ntfy.rules = out;
+  return NT_OK;
+}
+
+function ntfyTest() {
+  if (!ntfy.enabled) return [400, { error: 'Włącz powiadomienia i zapisz ustawienia.' }];
+  ntfy.queued += 1;
+  setTimeout(() => {
+    ntfy.queued = Math.max(0, ntfy.queued - 1);
+    ntfy.sent += 1;
+    ntfy.sentAt = Date.now();
+  }, 1500);
+  return NT_OK;
 }
 
 const validPrefix = (p) => p.length > 0 && p.length <= 32 && !p.startsWith('/') && !p.endsWith('/') && /^[A-Za-z0-9_/-]+$/.test(p);
@@ -197,6 +293,8 @@ function haSave(b) {
     if (b[k] !== undefined && b[k] !== null && typeof b[k] !== 'string') return [400, { error: 'Niepoprawne dane.' }];
   }
   if (b.port < 1 || b.port > 65535) return [400, { error: PORT_MSG }];
+  const sameBroker = b.host.trim().toLowerCase() === ha.host.toLowerCase() && b.port === ha.port;
+  if (typeof b.password !== 'string' && ha.password && !sameBroker) return [400, { error: 'Po zmianie brokera wpisz ponownie hasło.' }];
   const c = {
     enabled: b.enabled, host: b.host.trim(), port: b.port, user: b.user,
     password: typeof b.password === 'string' ? b.password : ha.password,
@@ -316,6 +414,9 @@ function blynkSave(b) {
     server: typeof b.server === 'string' ? b.server.trim().toLowerCase() || BL_DEFAULT_SERVER : blynk.server,
     interval_s: Number.isInteger(b.interval_s) ? b.interval_s : blynk.interval_s,
   };
+  if (typeof b.token !== 'string' && blynk.token && c.server !== blynk.server) {
+    return [400, { error: 'Po zmianie serwera Blynka wpisz ponownie token.' }];
+  }
   if (c.interval_s < 30 || c.interval_s > 3600) return [400, { error: 'Odstęp musi być od 30 do 3600 s.' }];
   if (c.token && !validToken(c.token)) return [400, { error: 'Token Blynka ma 32 znaki: litery, cyfry, - i _.' }];
   if (!validServer(c.server)) return [400, { error: 'Zły adres serwera Blynka.' }];
@@ -466,6 +567,12 @@ function handle(method, path, body, query) {
       if (get) return [200, { id, name: meter.name, fields: blynkFields[id] ?? [] }];
       return only(post, () => needBody((b) => blynkFieldsSave(id, b)));
     }
+    case '/api/integrations/ntfy':
+      return only(post, () => needBody(ntfySave));
+    case '/api/integrations/ntfy/rules':
+      return only(post, () => needBody(ntfyRulesSave));
+    case '/api/integrations/ntfy/test':
+      return only(post, ntfyTest);
     case '/api/integrations/ha/remove':
       return only(post, () => {
         if (!ha.enabled) return [400, { error: 'Integracja Home Assistant jest wyłączona.' }];
@@ -488,6 +595,7 @@ function handle(method, path, body, query) {
         for (const k of Object.keys(haFields)) delete haFields[k];
         Object.assign(blynk, { enabled: false, token: '', server: BL_DEFAULT_SERVER, interval_s: 60, since: Date.now(), sentAt: null });
         for (const k of Object.keys(blynkFields)) delete blynkFields[k];
+        Object.assign(ntfy, { enabled: false, server: NT_DEFAULT_SERVER, topic: '', user: '', password: '', quiet: false, rules: [] });
         return OK;
       });
   }

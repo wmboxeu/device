@@ -8,6 +8,7 @@ import { DriverField, MeterRow, NearbyTable } from './tabs/Meters.jsx';
 import { HistoryTable } from './tabs/History.jsx';
 import { HaFieldList, HaSettings } from './tabs/Integrations.jsx';
 import { BlynkFieldList, BlynkSettings, BlynkStreams } from './tabs/Blynk.jsx';
+import { NtfyRules, NtfySettings } from './tabs/Ntfy.jsx';
 import { h } from './history.fixture.js';
 
 const okMeter = {
@@ -289,5 +290,50 @@ describe('Blynk', () => {
     expect(text(html)).toContain('Strumienie do utworzenia w Blynku (2)');
     expect(text(html)).toContain('Nazwy w Blynku muszą być identyczne jak tutaj.');
     expect(text(html)).toContain('np. V1');
+  });
+});
+
+describe('Powiadomienia ntfy', () => {
+  const ntfy = {
+    enabled: true, server: 'https://ntfy.sh', topic: 'wmbox-dom', user: '', password_set: true, quiet: true,
+    quiet_from: 1320, quiet_to: 420, lang: 'pl', status: 'connected', error: '', last_sent_age_s: 30, sent: 4, queued: 0,
+    dropped: 0, max_rules: 24, rules: [],
+  };
+  const meters = [{ id: '11111111', name: 'Woda', media: 'water', main: { unit: 'm3' } }];
+
+  test('ustawienia: temat, token tylko jako „ustawione”, cisza nocna, przycisk testu', () => {
+    const html = renderToString(<NtfySettings ntfy={ntfy} onSaved={() => {}} />);
+    expect(html).toContain('value="wmbox-dom"');
+    expect(text(html)).toContain('wysłano przed chwilą');
+    expect(text(html)).toContain('ustawione');
+    expect(html).toContain('value="22:00"');
+    expect(text(html)).toContain('Wyślij test');
+  });
+
+  test('ustawienia w innym języku niż powiadomienia: podpowiedź', () => {
+    const html = renderToString(<NtfySettings ntfy={{ ...ntfy, lang: 'en' }} onSaved={() => {}} />);
+    expect(text(html)).toContain('English');
+  });
+
+  test('reguły: opis, wyłączona wyszarzona, propozycje tylko brakujących', () => {
+    const rules = [
+      { uid: 1, kind: 'flow', enabled: true, meter: '11111111', field: '', label: '', period: 'day', low: null, high: null,
+        hours: 24, priority: 5, recovery: true },
+      { uid: 2, kind: 'silent', enabled: false, meter: '', field: '', label: '', period: 'day', low: null, high: null,
+        hours: 12, priority: 3, recovery: true },
+    ];
+    const html = renderToString(<NtfyRules ntfy={{ ...ntfy, rules }} meters={meters} onSaved={() => {}} />);
+    expect(text(html)).toContain('Woda: zużycie bez godzinnej przerwy przez 24 h');
+    expect(text(html)).toContain('pilny');
+    expect(html).toContain('class="off"');
+    expect(text(html)).toContain('Propozycje');
+    expect(text(html)).toContain('Wszystkie liczniki: alarm zgłoszony przez licznik');
+    expect(text(html).split('Wszystkie liczniki: brak telegramów przez 12 h')).toHaveLength(2);  // tylko na liście, nie w propozycjach
+  });
+
+  test('wyłączone powiadomienia i brak reguł', () => {
+    const html = renderToString(<NtfyRules ntfy={{ ...ntfy, enabled: false }} meters={meters} onSaved={() => {}} />);
+    expect(text(html)).toContain('reguły zadziałają po ich włączeniu');
+    expect(text(html)).toContain('Brak reguł');
   });
 });

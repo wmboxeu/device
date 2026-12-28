@@ -23,6 +23,14 @@ std::string trim(const std::string &s) {
 
 const char *const PORT_MSG = "Port musi być liczbą od 1 do 65535.";
 
+std::string ascii_lower(std::string s) {
+  for (char &c : s) {
+    if (c >= 'A' && c <= 'Z')
+      c = static_cast<char>(c - 'A' + 'a');
+  }
+  return s;
+}
+
 }  // namespace
 
 bool valid_prefix(const std::string &p) {
@@ -80,6 +88,10 @@ std::string apply_ha_config_input(const HaConfig &old, const HaConfigInput &in, 
   c.host = trim(in.host);
   c.port = static_cast<uint16_t>(in.port);
   c.user = in.user;
+  // zapisane hasło idzie tylko do brokera, dla którego je wpisano (adres bez wielkości liter i port)
+  const bool same_broker = ascii_lower(c.host) == ascii_lower(old.host) && c.port == old.port;
+  if (!in.has_password && !old.password.empty() && !same_broker)
+    return "Po zmianie brokera wpisz ponownie hasło.";
   c.password = in.has_password ? in.password : old.password;
   c.prefix = in.has_prefix ? in.prefix : old.prefix;
   std::string err = validate_ha_config(c);
