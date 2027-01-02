@@ -1,4 +1,5 @@
 #include "check.h"
+#include "default_keys.h"
 #include "detect.h"
 #include "frames.h"
 #include "meter_engine.h"
@@ -64,6 +65,85 @@ TEST(encrypted_with_wrong_key_is_decrypt_error) {
   CHECK_EQ(std::string(status_name(m->status)), "decrypt_error");
   CHECK(std::isnan(m->main_value));
   CHECK_EQ(m->telegrams, 1u);
+}
+
+// Zaszyfrowany licznik bez podanego klucza: silnik sam próbuje kluczy domyślnych.
+// Klucz prawidłowy podstawiony jako dodatkowy kandydat (test-seam) — tak jakby był na liście domyślnych.
+TEST(encrypted_auto_default_key_adopted) {
+  MeterEngine e(16, 32);
+  e.set_extra_key_candidates({AVENTIES_KEY});
+  CHECK_EQ(e.add({"61070071", "", "", "aventieswm", ""}), "");
+  CHECK(e.take_dirty());  // wyczyść dirty po dodaniu
+  auto f = hex(AVENTIES_FRAME);
+  auto *m = e.handle_frame(f, -75, 5);
+  CHECK(m != nullptr);
+  if (m == nullptr)
+    return;
+  CHECK_EQ(std::string(status_name(m->status)), "ok");
+  CHECK_EQ(m->main_name, "total_m3");
+  CHECK_NEAR(m->main_value, 466.472, 1e-6);
+  CHECK(m->key_auto);                 // oznaczony jako dobrany automatycznie
+  CHECK_EQ(m->cfg.key, AVENTIES_KEY);  // klucz zapisany jak zwykły klucz licznika
+  CHECK(e.take_dirty());               // zmiana konfiguracji do zapisania
+}
+
+// Drugi telegram po dobraniu klucza dekoduje się już bez ponownej próby (klucz w cfg).
+TEST(encrypted_auto_default_key_sticks) {
+  MeterEngine e(16, 32);
+  e.set_extra_key_candidates({AVENTIES_KEY});
+  CHECK_EQ(e.add({"61070071", "", "", "aventieswm", ""}), "");
+  auto f = hex(AVENTIES_FRAME);
+  e.handle_frame(f, -75, 5);
+  auto f2 = hex(AVENTIES_FRAME);
+  auto *m = e.handle_frame(f2, -75, 6);
+  CHECK(m != nullptr);
+  if (m == nullptr)
+    return;
+  CHECK_EQ(std::string(status_name(m->status)), "ok");
+  CHECK_NEAR(m->main_value, 466.472, 1e-6);
+}
+
+// Wyłączone automatyczne klucze: zaszyfrowany licznik bez klucza zostaje błędem.
+TEST(encrypted_auto_default_key_can_be_disabled) {
+  MeterEngine e(16, 32);
+  e.set_extra_key_candidates({AVENTIES_KEY});
+  e.set_auto_default_keys(false);
+  CHECK_EQ(e.add({"61070071", "", "", "aventieswm", ""}), "");
+  auto f = hex(AVENTIES_FRAME);
+  auto *m = e.handle_frame(f, -75, 5);
+  CHECK(m != nullptr);
+  if (m == nullptr)
+    return;
+  CHECK_EQ(std::string(status_name(m->status)), "decrypt_error");
+  CHECK(!m->key_auto);
+  CHECK_EQ(m->cfg.key, "");
+}
+
+// Żaden kandydat nie pasuje: zostaje błąd odszyfrowania, klucz pusty.
+TEST(encrypted_auto_default_key_none_matches) {
+  MeterEngine e(16, 32);  // bez extra: same wbudowane (zera, wzorce, z ID) nie pasują do aventies
+  CHECK_EQ(e.add({"61070071", "", "", "aventieswm", ""}), "");
+  auto f = hex(AVENTIES_FRAME);
+  auto *m = e.handle_frame(f, -75, 5);
+  CHECK(m != nullptr);
+  if (m == nullptr)
+    return;
+  CHECK_EQ(std::string(status_name(m->status)), "decrypt_error");
+  CHECK(!m->key_auto);
+  CHECK_EQ(m->cfg.key, "");
+}
+
+TEST(default_key_candidates_shape) {
+  auto c = default_key_candidates("12345678");
+  CHECK_EQ(c.size(), 5u);              // zera, 0xFF, rosnące, ID×4, ID×4 odwrócone
+  for (const auto &k : c)
+    CHECK_EQ(k.size(), 16u);
+  bool all_zero = !c.empty() && c[0].size() == 16;  // najpierw same zera
+  for (uint8_t b : c[0])
+    all_zero = all_zero && b == 0;
+  CHECK(all_zero);
+  auto bad = default_key_candidates("xyz");        // złe ID: bez kluczy z ID
+  CHECK_EQ(bad.size(), 3u);
 }
 
 TEST(unknown_driver_gives_hint) {

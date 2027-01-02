@@ -28,7 +28,9 @@ export function MeterRow({ meter, onEdit, onDelete }) {
         <p class="meter-facts">
           {meter.name && <span>ID {meter.id}</span>}
           <span>{t('meters.driver', { d: driverText(meter) })}</span>
-          <span>{t(meter.key_set ? 'meters.keySet' : 'meters.noKey')}</span>
+          <span class={meter.key_auto ? 'key-auto' : undefined}>
+            {t(meter.key_auto ? 'meters.keyAuto' : meter.key_set ? 'meters.keySet' : 'meters.noKey')}
+          </span>
         </p>
         <p class={`meter-status st-${meter.status}`}>
           <StatusIcon status={meter.status} />

@@ -389,6 +389,9 @@ void WebApi::handleRequest(AsyncWebServerRequest *request) {
                          OK_JSON);
       return;
     }
+    case Action::WIFI_SCAN:
+      this->send_result_(request, p->run_in_loop([p]() { return p->scan_wifi(); }), OK_JSON);
+      return;
     case Action::SYS_PASSWORD:
     case Action::SYS_AP_PASSWORD: {
       std::string pw;

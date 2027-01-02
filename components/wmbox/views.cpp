@@ -93,6 +93,7 @@ std::string meters_json(const MeterEngine &e, uint32_t now_s) {
     w.key("detected").str_value(m.cfg.detected);
     w.key("driver_in_use").str_value(m.driver_in_use);
     w.key("key_set").bool_value(!m.cfg.key.empty());
+    w.key("key_auto").bool_value(m.key_auto);  // klucz dobrany automatycznie z listy domyślnych
     w.key("status").str_value(status_name(m.status));
     w.key("media").str_value(m.media);
     w.key("main");

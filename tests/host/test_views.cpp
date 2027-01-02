@@ -20,6 +20,19 @@ TEST(meters_json_never_contains_key) {
   CHECK(contains(j, "\"key_set\":true"));
 }
 
+TEST(meters_json_auto_key_not_leaked) {
+  MeterEngine e(16, 32);
+  e.set_extra_key_candidates({AVENTIES_KEY});  // jak gdyby na liście domyślnych
+  CHECK_EQ(e.add({"61070071", "", "", "aventieswm", ""}), "");
+  auto f = hex(AVENTIES_FRAME);
+  e.handle_frame(f, -75, 5);
+  auto j = meters_json(e, 10);
+  CHECK(!contains(j, "A004EB23"));  // dobrany klucz też nie trafia do JSON-a
+  CHECK(!contains(j, "a004eb23"));
+  CHECK(contains(j, "\"key_set\":true"));
+  CHECK(contains(j, "\"key_auto\":true"));
+}
+
 TEST(meters_json_escapes_name) {
   MeterEngine e(16, 32);
   CHECK_EQ(e.add({"20202020", "", "Woda \"kuchnia\" \\ ł", "auto", ""}), "");

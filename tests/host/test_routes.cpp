@@ -24,6 +24,8 @@ TEST(routes_simple_api) {
   CHECK(get("/api/drivers").action == Action::DRIVERS);
   CHECK(get("/api/wifi").action == Action::WIFI_GET);
   CHECK(post("/api/wifi").action == Action::WIFI_SAVE);
+  CHECK(post("/api/wifi/scan").action == Action::WIFI_SCAN);
+  CHECK(get("/api/wifi/scan").action == Action::METHOD_NOT_ALLOWED);
   CHECK(post("/api/system/password").action == Action::SYS_PASSWORD);
   CHECK(post("/api/system/ap-password").action == Action::SYS_AP_PASSWORD);
   CHECK(post("/api/system/buzzer").action == Action::SYS_BUZZER);

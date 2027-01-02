@@ -19,6 +19,7 @@
 #include "esphome/core/helpers.h"
 #include "esphome/components/time/real_time_clock.h"
 #include "esphome/components/update/update_entity.h"
+#include "esphome/components/wifi/wifi_component.h"
 #include "esphome/components/wmbus_radio/component.h"
 
 #include "blynk_config.h"
@@ -43,7 +44,7 @@ inline constexpr const char *RUN_TIMEOUT = "__timeout__";
 // instalacja i aktualizacja automatyczna wymagają hasła panelu (bez niego panel jest otwarty dla całej sieci)
 inline constexpr const char *UPDATE_NEEDS_PASSWORD = "Ustaw hasło panelu (zakładka System), żeby instalować aktualizacje.";
 
-class WmboxComponent : public Component {
+class WmboxComponent : public Component, public wifi::WiFiScanResultsListener {
  public:
   void set_radio(wmbus_radio::Radio *radio) { this->radio_ = radio; }
   void set_max_meters(uint8_t n);
@@ -95,6 +96,8 @@ class WmboxComponent : public Component {
   std::string set_auto_update(bool on);
   bool buzzer_enabled() const { return this->settings_.buzzer; }
   std::string save_wifi(const std::string &ssid, const std::string &password);
+  std::string scan_wifi();  // zleca skanowanie w tle; koniec widać po "scanning": false w /api/wifi
+  void on_wifi_scan_results(const wifi::wifi_scan_vector_t<wifi::WiFiScanResult> &results) override;
   void reset_passwords();
   void factory_reset();
   void schedule_restart();
@@ -189,6 +192,8 @@ class WmboxComponent : public Component {
   std::string integrations_cache_;
   uint32_t last_nearby_ms_{0};
   uint32_t last_status_ms_{0};
+  bool wifi_scanning_{false};
+  uint32_t wifi_scan_start_ms_{0};
   bool nearby_dirty_{false};
 
   // Hasło panelu: wskaźnik dla web_server_base; podwójny bufor, by nie zmieniać pamięci, którą czyta serwer.

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "default_keys.h"
 #include "detect.h"
 #include "esphome/components/wmbus_common/meters.h"
 
@@ -34,6 +35,30 @@ void header_ids(const Telegram &t, int &mfct, int &media, int &version) {
 }
 
 bool is_counter_quantity(Quantity q) { return q == Quantity::Energy || q == Quantity::Volume || q == Quantity::HCA; }
+
+// "A0B1..." (32 znaki hex) -> 16 bajtów. false przy złej długości/znaku.
+bool hex_to_key(const std::string &in, std::vector<uint8_t> &out) {
+  if (in.size() != 32)
+    return false;
+  out.clear();
+  out.reserve(16);
+  for (size_t i = 0; i < 32; i += 2) {
+    auto nib = [](char c) -> int {
+      if (c >= '0' && c <= '9')
+        return c - '0';
+      if (c >= 'a' && c <= 'f')
+        return c - 'a' + 10;
+      if (c >= 'A' && c <= 'F')
+        return c - 'A' + 10;
+      return -1;
+    };
+    int h = nib(in[i]), l = nib(in[i + 1]);
+    if (h < 0 || l < 0)
+      return false;
+    out.push_back(static_cast<uint8_t>((h << 4) | l));
+  }
+  return true;
+}
 
 }  // namespace
 
@@ -300,7 +325,13 @@ const MeterState *MeterEngine::handle_frame(std::vector<uint8_t> &frame, int rss
   std::vector<Address> addresses;
   bool id_match = false;
   Telegram out(false);  // handleTelegram parsuje wtedy też bez opisów (patrz meters.h)
-  const bool ok = slot->meter->handleTelegram(about, frame, false, &addresses, &id_match, &out);  // ramka przez kopię
+  bool ok = slot->meter->handleTelegram(about, frame, false, &addresses, &id_match, &out);  // ramka przez kopię
+
+  // Zaszyfrowany licznik bez podanego klucza: spróbuj kluczy domyślnych. Po trafieniu klucz zostaje
+  // zapisany jak zwykły klucz licznika (decyduje to tylko o tym, co odszyfrujemy — lista kandydatów nie wychodzi nigdzie).
+  if (out.decryption_failed && this->auto_default_keys_ && st.cfg.key.empty())
+    this->try_default_keys_(*slot, about, frame, addresses, id_match, out, ok);
+
   if (out.decryption_failed) {
     st.status = MeterStatus::DECRYPT_ERROR;
     st.fields_json.clear();
@@ -361,6 +392,36 @@ const MeterState *MeterEngine::handle_frame(std::vector<uint8_t> &frame, int rss
     st.main_value = NAN;
   }
   return &st;
+}
+
+bool MeterEngine::try_default_keys_(Slot &slot, AboutTelegram &about, std::vector<uint8_t> &frame,
+                                    std::vector<Address> &addresses, bool &id_match, Telegram &out, bool &ok) {
+  MeterKeys *mk = slot.meter->meterKeys();
+
+  std::vector<std::vector<uint8_t>> cands;
+  for (const auto &hexk : this->extra_key_candidates_) {  // najpierw kandydaci z testów
+    std::vector<uint8_t> b;
+    if (hex_to_key(hexk, b))
+      cands.push_back(std::move(b));
+  }
+  for (auto &c : default_key_candidates(slot.state.cfg.id))
+    cands.push_back(std::move(c));
+
+  for (auto &cand : cands) {
+    mk->confidentiality_key = cand;
+    Telegram retry(false);
+    const bool rok = slot.meter->handleTelegram(about, frame, false, &addresses, &id_match, &retry);
+    if (rok && !retry.decryption_failed) {
+      out = std::move(retry);
+      ok = rok;
+      slot.state.cfg.key = to_hex_upper(cand);
+      slot.state.key_auto = true;
+      this->dirty_ = true;
+      return true;
+    }
+  }
+  mk->confidentiality_key.clear();  // nic nie zadziałało: licznik zostaje bez klucza
+  return false;
 }
 
 }  // namespace esphome::wmbox

@@ -1,6 +1,7 @@
-import { useState } from 'preact/hooks';
-import { LockOpen, Save, Wifi as WifiIcon, WifiHigh, WifiLow, WifiOff, WifiZero } from 'lucide-preact';
+import { useEffect, useState } from 'preact/hooks';
+import { LockOpen, RefreshCw, Save, Wifi as WifiIcon, WifiHigh, WifiLow, WifiOff, WifiZero } from 'lucide-preact';
 import { postJson } from '../api.js';
+import { useAction } from '../useAction.jsx';
 import { usePoll } from '../usePoll.js';
 import { ErrorText, Notice } from '../ui.jsx';
 import { t } from '../i18n.js';
@@ -57,8 +58,44 @@ function State({ w }) {
   );
 }
 
+function ApPassword() {
+  const [pw, setPw] = useState('');
+  const [state, run, messages] = useAction();
+
+  const submit = (e) => {
+    e.preventDefault();
+    run(async () => {
+      await postJson('/api/system/ap-password', { password: pw });
+      setPw('');
+      return t(pw ? 'system.apSavedPw' : 'system.apSavedOpen');
+    });
+  };
+
+  return (
+    <form class="panel-form" onSubmit={submit} noValidate>
+      <h2>{t('system.apTitle')}</h2>
+      <p class="lead-text">{t('system.apLead')}</p>
+      <label>
+        <span>{t('system.apLabel')}</span>
+        <input type="password" value={pw} onInput={(e) => setPw(e.currentTarget.value)} autocomplete="new-password" />
+        <small>{t('system.apHint')}</small>
+      </label>
+      {messages}
+      <div class="form-actions">
+        <button type="submit" disabled={state.busy}>
+          <Save />
+          {t('system.apSave')}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export function Wifi() {
-  const wifi = usePoll('/api/wifi', 10000);
+  const [scanning, setScanning] = useState(false);
+  const [scanSending, setScanSending] = useState(false);
+  const [scanError, setScanError] = useState('');
+  const wifi = usePoll('/api/wifi', scanning ? 1000 : 10000);
   const [ssid, setSsid] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -82,6 +119,24 @@ export function Wifi() {
   }
 
   const w = wifi.data;
+  // o końcu skanowania mówi urządzenie
+  useEffect(() => {
+    if (w) setScanning(!!w.scanning);
+  }, [w]);
+
+  async function scan() {
+    setScanSending(true);
+    setScanError('');
+    try {
+      await postJson('/api/wifi/scan');
+      await wifi.reload();
+    } catch (err) {
+      setScanError(err.message);
+    } finally {
+      setScanSending(false);
+    }
+  }
+
   return (
     <>
       <section>
@@ -113,6 +168,15 @@ export function Wifi() {
         ) : (
           w && <p class="lead-text">{t('wifi.noScan')}</p>
         )}
+        {scanError && <ErrorText alert>{scanError}</ErrorText>}
+        {w && (
+          <div class="form-actions scan-actions">
+            <button type="button" class="quiet" onClick={scan} disabled={scanning || scanSending}>
+              <RefreshCw />
+              {t(scanning || scanSending ? 'wifi.scanning' : 'wifi.scan')}
+            </button>
+          </div>
+        )}
         <form class="panel-form" onSubmit={submit} noValidate>
           <label>
             <span>{t('wifi.ssid')}</span>
@@ -136,6 +200,9 @@ export function Wifi() {
             </button>
           </div>
         </form>
+      </section>
+      <section>
+        <ApPassword />
       </section>
     </>
   );

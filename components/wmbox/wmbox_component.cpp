@@ -6,6 +6,7 @@
 
 #include <esp_heap_caps.h>
 #include <esp_system.h>
+#include <esp_wifi.h>
 
 #include "esphome/core/application.h"
 #include "esphome/core/defines.h"
@@ -36,6 +37,7 @@
 namespace esphome::wmbox {
 
 static const char *const TAG = "wmbox";
+static constexpr uint32_t WIFI_SCAN_TIMEOUT_MS = 15000;
 static const char *const TIMEOUT = RUN_TIMEOUT;
 static const size_t MAX_NEARBY = 32;
 // Zapas pamięci, poniżej którego nie powstaje nowy obiekt licznika (licznik wmbusmeters: kilka-kilkanaście kB).
@@ -166,6 +168,8 @@ void WmboxComponent::setup() {
   this->refresh_nearby_cache_();
   this->refresh_integrations_cache_();
   this->refresh_status_cache_();
+  if (wifi::global_wifi_component != nullptr)
+    wifi::global_wifi_component->add_scan_results_listener(this);
   // wynik sprawdzenia manifestu i postęp od razu w panelu (bez czekania na 5 s odświeżania)
   if (this->update_ != nullptr)
     this->update_->add_on_state_callback([this]() { this->refresh_status_cache_(); });
@@ -222,6 +226,11 @@ void WmboxComponent::loop() {
   const uint32_t now = millis();
   if (this->nearby_dirty_ && now - this->last_nearby_ms_ >= 1000)
     this->refresh_nearby_cache_();
+  // ESPHome nie powiadamia o skanie z błędem ani bez żadnej sieci
+  if (this->wifi_scanning_ && now - this->wifi_scan_start_ms_ >= WIFI_SCAN_TIMEOUT_MS) {
+    this->wifi_scanning_ = false;
+    this->refresh_status_cache_();
+  }
   if (now - this->last_status_ms_ >= 5000) {
     // wiek odczytów, stan Wi-Fi i pamięci
     this->refresh_meters_cache_();
@@ -408,21 +417,28 @@ std::string WmboxComponent::build_wifi_json_() {
     w.null_value();
   w.key("ap_active").bool_value(wifi != nullptr && wifi->is_ap_active());
   w.key("ap_password_set").bool_value(!this->settings_.ap_password.empty());
+  w.key("scanning").bool_value(this->wifi_scanning_);
   w.key("networks").begin_array();
   if (wifi != nullptr) {
+    // od najsilniejszego: ESPHome daje na początek zapisaną sieć, a skanów roamingu nie sortuje wcale
+    std::vector<const wifi::WiFiScanResult *> results;
+    for (const auto &r : wifi->get_scan_result())
+      results.push_back(&r);
+    std::sort(results.begin(), results.end(),
+              [](const auto *a, const auto *b) { return a->get_rssi() > b->get_rssi(); });
     std::vector<std::string> seen;
-    for (const auto &r : wifi->get_scan_result()) {
-      std::string name = r.get_ssid().str();
+    for (const auto *r : results) {
+      std::string name = r->get_ssid().str();
       if (name.empty() || std::find(seen.begin(), seen.end(), name) != seen.end() || seen.size() >= 20)
-        continue;  // wyniki są posortowane od najsilniejszego
+        continue;
       seen.push_back(name);
       w.begin_object()
           .key("ssid")
           .str_value(name)
           .key("rssi")
-          .int_value(r.get_rssi())
+          .int_value(r->get_rssi())
           .key("secure")
-          .bool_value(r.get_with_auth())
+          .bool_value(r->get_with_auth())
           .end_object();
     }
   }
@@ -1107,6 +1123,34 @@ std::string WmboxComponent::save_wifi(const std::string &ssid, const std::string
   wifi::global_wifi_component->save_wifi_sta(ssid, password);
   ESP_LOGI(TAG, "Zapisano siec Wi-Fi '%s'", ssid.c_str());
   return "";
+}
+
+std::string WmboxComponent::scan_wifi() {
+  auto *wifi = wifi::global_wifi_component;
+  if (wifi == nullptr || wifi->is_disabled())
+    return "Wi-Fi niedostępne.";
+  if (this->wifi_scanning_)
+    return "";
+  // Nie WiFiComponent::start_scanning(): po nim ESPHome łączy się z siecią od nowa. Zwykły skan sterownika
+  // wraca między kanałami na kanał sieci, a wyniki i tak odbiera ESPHome (WIFI_EVENT_SCAN_DONE).
+  if (!wifi->is_roaming_scan_active()) {
+    wifi_scan_config_t config{};
+    const esp_err_t err = esp_wifi_scan_start(&config, false);
+    if (err != ESP_OK) {
+      ESP_LOGW(TAG, "Skanowanie Wi-Fi nie ruszylo: %s", esp_err_to_name(err));
+      return "Urządzenie zajęte, spróbuj ponownie.";
+    }
+  }
+  this->wifi_scanning_ = true;
+  this->wifi_scan_start_ms_ = millis();
+  return "";
+}
+
+void WmboxComponent::on_wifi_scan_results(const wifi::wifi_scan_vector_t<wifi::WiFiScanResult> &results) {
+  if (!this->wifi_scanning_)
+    return;
+  this->wifi_scanning_ = false;
+  this->refresh_status_cache_();
 }
 
 void WmboxComponent::reset_passwords() {

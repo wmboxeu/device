@@ -21,6 +21,7 @@ enum class Action {
   DRIVERS,
   WIFI_GET,
   WIFI_SAVE,
+  WIFI_SCAN,  // POST /api/wifi/scan
   SYS_PASSWORD,
   SYS_AP_PASSWORD,
   SYS_BUZZER,
