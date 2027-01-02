@@ -16,6 +16,7 @@ let panelPassword = '';
 let updateState = 'up_to_date';
 let autoUpdate = false;
 let apPassword = '';
+let wifiScanStart = 0;
 let frames = 1207;
 
 const meters = [
@@ -511,6 +512,7 @@ function handle(method, path, body, query) {
       if (get) {
         return [200, {
           connected: true, ssid: 'Dom', ip: '192.168.1.57', rssi: -58, ap_active: false, ap_password_set: apPassword !== '',
+          scanning: Date.now() - wifiScanStart < 3000,
           networks: [{ ssid: 'Dom', rssi: -58, secure: true }, { ssid: 'Sąsiad_5G', rssi: -77, secure: true }, { ssid: 'Kawiarnia', rssi: -86, secure: false }],
         }];
       }
@@ -521,6 +523,11 @@ function handle(method, path, body, query) {
         if (pw && (pw.length < 8 || pw.length > 63)) return [400, { error: 'Hasło Wi-Fi musi być puste albo mieć od 8 do 63 znaków.' }];
         return OK;
       }));
+    case '/api/wifi/scan':
+      return only(post, () => {
+        wifiScanStart = Date.now();
+        return OK;
+      });
     case '/api/system/password':
       return only(post, () => needBody((b) => {
         if (typeof b.password !== 'string') return [400, { error: 'Niepoprawne dane.' }];

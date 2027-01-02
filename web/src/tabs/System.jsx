@@ -2,30 +2,11 @@ import { useState } from 'preact/hooks';
 import { Download, Info, RefreshCw, RotateCw, Save, Trash2, Upload } from 'lucide-preact';
 import { postJson } from '../api.js';
 import { importText, uptimeText } from '../format.js';
-import { ErrorText, Notice } from '../ui.jsx';
+import { Notice } from '../ui.jsx';
+import { useAction } from '../useAction.jsx';
 import { formatNumber, t } from '../i18n.js';
 
 const kb = (b) => `${Math.round(b / 1024)} kB`;
-
-/** Formularz z jednym działaniem: run() zwraca tekst sukcesu albo rzuca Error. */
-function useAction() {
-  const [state, setState] = useState({ busy: false, error: '', done: '' });
-  async function run(fn) {
-    setState({ busy: true, error: '', done: '' });
-    try {
-      setState({ busy: false, error: '', done: await fn() });
-    } catch (err) {
-      setState({ busy: false, error: err.message, done: '' });
-    }
-  }
-  const messages = (
-    <>
-      {state.error && <ErrorText alert>{state.error}</ErrorText>}
-      {state.done && <Notice>{state.done}</Notice>}
-    </>
-  );
-  return [state, run, messages];
-}
 
 function PanelPassword({ reloadStatus }) {
   const [pw, setPw] = useState('');
@@ -62,39 +43,6 @@ function PanelPassword({ reloadStatus }) {
         <button type="submit" disabled={state.busy}>
           <Save />
           {t('system.pwSave')}
-        </button>
-      </div>
-    </form>
-  );
-}
-
-function ApPassword() {
-  const [pw, setPw] = useState('');
-  const [state, run, messages] = useAction();
-
-  const submit = (e) => {
-    e.preventDefault();
-    run(async () => {
-      await postJson('/api/system/ap-password', { password: pw });
-      setPw('');
-      return t(pw ? 'system.apSavedPw' : 'system.apSavedOpen');
-    });
-  };
-
-  return (
-    <form class="panel-form" onSubmit={submit} noValidate>
-      <h2>{t('system.apTitle')}</h2>
-      <p class="lead-text">{t('system.apLead')}</p>
-      <label>
-        <span>{t('system.apLabel')}</span>
-        <input type="password" value={pw} onInput={(e) => setPw(e.currentTarget.value)} autocomplete="new-password" />
-        <small>{t('system.apHint')}</small>
-      </label>
-      {messages}
-      <div class="form-actions">
-        <button type="submit" disabled={state.busy}>
-          <Save />
-          {t('system.apSave')}
         </button>
       </div>
     </form>
@@ -342,9 +290,6 @@ export function System({ status, reloadStatus }) {
       </section>
       <section>
         <PanelPassword reloadStatus={reloadStatus} />
-      </section>
-      <section>
-        <ApPassword />
       </section>
       <section>
         <Buzzer status={status} reloadStatus={reloadStatus} />

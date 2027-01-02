@@ -4,7 +4,7 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome import automation
 from esphome.components import time as time_
-from esphome.components import update
+from esphome.components import update, wifi
 from esphome.components.esp32 import (
     add_idf_component,
     add_idf_sdkconfig_option,
@@ -58,6 +58,9 @@ async def to_code(config):
     if CONF_UPDATE_ID in config:
         upd = await cg.get_variable(config[CONF_UPDATE_ID])
         cg.add(var.set_update(upd))
+    # lista sieci w zakładce Wi-Fi: bez tego ESPHome skanuje tylko zapisaną sieć i zwalnia wyniki po połączeniu
+    wifi.request_wifi_scan_results()
+    wifi.request_wifi_scan_results_listener()  # koniec skanowania zleconego w panelu
     # Home Assistant i Blynk przez MQTT (esp-mqtt). ESP-IDF 6 wyjął esp-mqtt do osobnego komponentu
     # espressif/mqtt; wcześniejsze wersje mają go wbudowanego (wyłączanego domyślnie przez ESPHome).
     # Ta sama wersja co w komponencie mqtt ESPHome, żeby nie było konfliktu, gdyby ktoś go dodał.

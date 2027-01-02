@@ -17,6 +17,7 @@ constexpr Fixed kFixed[] = {
     {"/api/nearby", Action::NEARBY, Action::METHOD_NOT_ALLOWED},
     {"/api/drivers", Action::DRIVERS, Action::METHOD_NOT_ALLOWED},
     {"/api/wifi", Action::WIFI_GET, Action::WIFI_SAVE},
+    {"/api/wifi/scan", Action::METHOD_NOT_ALLOWED, Action::WIFI_SCAN},
     {"/api/system/password", Action::METHOD_NOT_ALLOWED, Action::SYS_PASSWORD},
     {"/api/system/ap-password", Action::METHOD_NOT_ALLOWED, Action::SYS_AP_PASSWORD},
     {"/api/system/buzzer", Action::METHOD_NOT_ALLOWED, Action::SYS_BUZZER},
